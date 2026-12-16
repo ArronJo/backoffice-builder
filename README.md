@@ -78,7 +78,7 @@ scripts/keys/gen-keypair.sh kem keys/login-kem
 
 ### 6-1. 키 종류와 역할
 
-| 파일 | 방식 | 하는 일 | 잃어버리면 |
+| 파일 | 알고리즘 | 역할 | 잃으면 |
 |---|---|---|---|
 | `personal-data-aes-1.key` | AES-256-GCM | DB 에 저장하는 개인정보(주민등록번호 · 연락처 등)를 암호화한다 | 저장된 개인정보를 읽을 수 없다 |
 | `db-backup-aes-1.key` | AES-256-GCM | DB 백업 파일(`backups/*.db.enc`)을 암호화한다. 개인정보 키와 일부러 나눴다 | 백업으로 되살릴 수 없다 |
