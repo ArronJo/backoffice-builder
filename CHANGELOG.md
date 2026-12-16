@@ -14,6 +14,7 @@
 
 ### 2026-12-16
 
+- 문서: `README.md` 를 소개 · 주요 기능 · 문서 · 준비 · 소스 가져오기 · 키 생성 · 빌드 · 배포 · 실행 단계로 나눴다.
 - 추가: 저장소 맨 위 `README.md` — 설치 · 실행 방법과 예시 화면 3장(`docs/images/`).
 - 추가: 이 변경 기록(`CHANGELOG.md`).
 - 수정: `scripts/keys/gen-secret-key.sh` 에 실행 권한이 없어, 문서대로 실행하면 `permission denied` 로 멈췄다 (`2b416cf`).

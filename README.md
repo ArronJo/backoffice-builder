@@ -1,6 +1,8 @@
 # backoffice-builder
 
-금융권 기준(접근 통제 · 감사 로그 · 개인정보 가리기 · 암호화)을 갖춘 업무 관리 백오피스와, 업무 화면을 정의 파일(YAML)에서 만들어 주는 코드 생성기다.
+## 1. 소개
+
+금융권 보안 기준(접근 통제 · 감사 로그 · 개인정보 가리기 · 암호화)을 갖춘 업무 관리 백오피스와, 업무 화면을 정의 파일(YAML)에서 만들어 주는 코드 생성기다. 보안 정책은 공통 라이브러리에 두고, 업무 화면은 생성된 코드가 그 라이브러리를 불러 쓴다. 업무 코드가 라이브러리를 거치지 않고 정책을 건너뛰는 것은 빌드 검사가 막는다 (`docs/14. 빌더 구조.md` §4).
 
 | 대시보드 | 업무 화면 (고객 관리 — 개인정보는 가려서 보인다) |
 |---|---|
@@ -11,23 +13,57 @@
 | `core/` | 공통 라이브러리(BE: Kotlin · Spring Boot, FE: Next.js) · 코드 생성기 |
 | `server/` | 업무 서버 — BE(포트 8280) · FE(포트 3200) |
 | `scripts/` | 키 만들기 · 검사 · 샘플 데이터 |
-| `docs/` | 설계 · 규칙 문서 — [`docs/00. 목차.md`](docs/00.%20목차.md) |
+| `docs/` | 설계 · 규칙 문서 |
 
-## 1. 준비
+## 2. 주요 기능
+
+| 기능 | 내용 | 문서 |
+|---|---|---|
+| 접근 통제 | 접속 허용 IP 목록, 자동 IP 차단(짧은 시간 반복 요청 · 로그인 실패 등), 차단 IP 관리 | `docs/01` |
+| 로그인 · 세션 | 비밀번호를 ML-KEM 키 교환으로 감싸 전달, 30분 유휴 · 6시간 최대 세션, 동시 로그인 차단, 평소와 다른 로그인 알림 | `docs/03` |
+| 비밀번호 · 계정 | 8 ~ 64자 네 종류 조합, 재사용 금지, Argon2id + 페퍼 저장, 30일 미사용 표시 · 90일 자동 잠금, 등급별 권한 | `docs/04` · `docs/05` · `docs/06` |
+| 개인정보 | 전부 암호화해 저장, 화면 · 로그에서 가려서 표시, 원문 보기는 결재로 받은 권한 + 비밀번호 재입력 | `docs/07` · `docs/08` |
+| 감사 로그 | 누가 · 언제 · 무엇을 남기고, HMAC 체인으로 지우거나 고치면 드러난다 | `docs/09. 감사 로그/` |
+| 암호화 | AES-256-GCM · HMAC-SHA256 · ML-KEM, 키 ID(kid)로 키 교체 | `docs/10. 암호화/` |
+| 첨부 파일 | 파일마다 키를 따로 두는 암호화 저장, 형식 · 크기 검사, PDF 능동 내용 검사 · 다시 저장 | `docs/21` |
+| 공지 | BO · 서비스 공지(긴급 팝업), 서비스 차단 공지, 개인정보 유출 공지(대상자 · 통지 기록, 서비스 서버 간 서명 API) | `docs/22` · `docs/24. 개인정보 유출 공지/` |
+| 결재 · 대시보드 | 권한 요청 결재, 등급별 대시보드 · 업무 카드 꾸미기 | `docs/16` |
+| 코드 생성기 | YAML 정의 → BE API · FE 화면 · 메뉴 생성, 다시 생성해도 손으로 고친 확장 파일은 보존 | `docs/14` · `docs/18` |
+| 백업 · 배포 | 암호화 DB 백업, 운영 판 만들기 · 배포(직전 백업 · 실패 시 자동 복귀) · 되돌리기 | `docs/12` · `docs/25` |
+| 품질 검사 | 정적 검사 · 알려진 취약점 검사, SBOM · CBOM · 오픈소스 고지 자동 생성 | `docs/15` · `docs/19` |
+
+## 3. 문서
+
+| 하려는 것 | 문서 |
+|---|---|
+| 전체 문서 목록 | [`docs/00. 목차.md`](docs/00.%20목차.md) |
+| 서버 명령 전체 (`start` · `status` · `tail`, 잠긴 관리자 풀기 등) | [`server/00. README.md`](server/00.%20README.md) |
+| 키 · 검사 · 샘플 데이터 스크립트 | [`scripts/00. README.md`](scripts/00.%20README.md) |
+| 코드를 고친 뒤 다시 배포 · 되돌리기 | [`docs/25. 배포.md`](docs/25.%20배포.md) |
+| 새 업무 화면 만들기 | [`docs/18. 업무 프로젝트 시작.md`](docs/18.%20업무%20프로젝트%20시작.md) |
+| 바뀐 것 | [`CHANGELOG.md`](CHANGELOG.md) |
+
+## 4. 준비 (요구사항)
 
 | 항목 | 확인 |
 |---|---|
 | JDK 25 | `java -version` 이 `25.x` |
 | Node.js 26 | `node -v` |
-| FIPS OpenSSL 3.5.9 (키 만들 때만) | 만드는 법: [`scripts/00. README.md`](scripts/00.%20README.md) §1-1 |
+| FIPS OpenSSL 3.5.9 (키 생성에만) | 만드는 법: [`scripts/00. README.md`](scripts/00.%20README.md) §1-1 |
+| 비어 있는 포트 8280 · 3200 | 바꾸려면 `server/bin/lib/ports.sh` |
 
-## 2. 설치
+## 5. 소스 가져오기
 
 ```bash
 git clone https://github.com/ArronJo/backoffice-builder.git
 cd backoffice-builder
+```
 
-# 키 만들기 — 저장소에 키는 없다. 각자 만든다
+## 6. 키 생성
+
+저장소에 키는 없다. 각자 만든다. 저장소 맨 위에서 실행한다.
+
+```bash
 export OPENSSL="$HOME/.local/openssl-3.5.9-fips/bin/openssl"
 mkdir -p keys && chmod 700 keys
 scripts/keys/gen-secret-key.sh aes --kid 1 keys/personal-data-aes-1.key
@@ -38,26 +74,31 @@ scripts/keys/gen-secret-key.sh pepper keys/password-pepper.key
 scripts/keys/gen-keypair.sh kem keys/login-kem
 ```
 
-`ls keys` 에 파일 7개가 보이면 된다.
+`ls keys` 에 파일 7개가 보이면 된다. 키와 DB 는 짝이다 — 다른 키로는 기존 DB 의 암호화된 값을 읽지 못한다.
 
-빌드 · 시험 (선택 — 몇 분 걸린다):
+## 7. 빌드
 
 ```bash
-(cd core && ./gradlew check)
+(cd core && ./gradlew check)       # 정적 검사 · 시험 (몇 분 걸린다) — 마지막 줄 BUILD SUCCESSFUL
+(cd server && bin/release.sh build)  # 운영 판 — 마지막 줄 [release] 띄우려면: bin/release.sh deploy
 ```
 
-마지막 줄이 `BUILD SUCCESSFUL` 이면 된다.
+첫 줄은 선택이다. 둘째 줄이 `releases/<판>/` 에 BE · FE · SBOM 을 묶는다.
 
-## 3. 실행
+## 8. 배포
 
 ```bash
 cd server
-bin/release.sh build && bin/release.sh deploy
+bin/release.sh deploy
 ```
 
-마지막 줄이 `[release] 배포했습니다 — <판>` 이면 BE · FE 가 떠 있다.
+마지막 줄이 `[release] 배포했습니다 — <판>` 이면 BE · FE 가 떠 있다. 처음에는 DB 가 없어 백업을 건너뛰고, 서버가 DB 를 만든다.
 
-### 3-1. 처음 로그인 — 최고 관리자(primary-owner) 등록
+## 9. 실행
+
+`server` 폴더에서 실행한다.
+
+### 9-1. 처음 로그인 — 최고 관리자(primary-owner) 등록
 
 DB 가 비어 있으면 로그인 화면에 등록 팝업이 뜬다. 팝업에 넣을 임시번호는 서버 로그에 있다.
 
@@ -69,25 +110,17 @@ grep "최초 등록 임시번호" logs/server.log | tail -1
 
 ![최초 등록](docs/images/readme-01-first-registration.webp)
 
-### 3-2. 샘플 데이터 (선택)
+### 9-2. 샘플 데이터 (선택)
 
-저장소 맨 위에서 실행한다. 방금 만든 ID · 비밀번호를 묻는다. 고객 개인정보는 가짜 값이다.
-
-```bash
-node scripts/data/seed-sample.mjs --url http://127.0.0.1:3200 --only customer,board
-```
-
-### 3-3. 종료
+방금 만든 ID · 비밀번호를 묻는다. 고객 개인정보는 가짜 값이다.
 
 ```bash
-bin/fe-ctl.sh stop && bin/be-ctl.sh stop
+node ../scripts/data/seed-sample.mjs --url http://127.0.0.1:3200 --only customer,board
 ```
 
-## 4. 더 보기
+### 9-3. 멈추기 · 다시 띄우기
 
-| 하려는 것 | 문서 |
-|---|---|
-| 서버 명령 전체 (`start` · `status` · `tail`, 잠긴 관리자 풀기 등) | [`server/00. README.md`](server/00.%20README.md) |
-| 코드를 고친 뒤 다시 배포 · 되돌리기 | [`docs/25. 배포.md`](docs/25.%20배포.md) |
-| 새 업무 화면 만들기 | [`docs/18. 업무 프로젝트 시작.md`](docs/18.%20업무%20프로젝트%20시작.md) |
-| 포트 바꾸기 | `server/bin/lib/ports.sh` |
+```bash
+bin/fe-ctl.sh stop && bin/be-ctl.sh stop                         # 멈추기
+bin/be-ctl.sh start --no-tail && bin/fe-ctl.sh start --no-tail   # 다시 띄우기 (마지막 배포 판)
+```
