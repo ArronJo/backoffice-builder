@@ -132,6 +132,12 @@ class Browser(
     fun seal(
         path: String,
         values: Map<String, String>,
+    ): Map<String, String> = sealRaw(path) { nonce -> json.writeValueAsString(values + ("nonce" to nonce)) }
+
+    /** 봉투 안 평문을 직접 — [plaintext] 는 1회용 번호를 받아 JSON 문자열을 만든다 (화면이 만들지 않는 글자를 넣어 볼 때) */
+    fun sealRaw(
+        path: String,
+        plaintext: (String) -> String,
     ): Map<String, String> {
         val n = post("/api/auth/nonce").body
         val raw = Base64.getUrlDecoder().decode(n["encapsulationKey"].asString())
@@ -141,7 +147,7 @@ class Browser(
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(enc.key().encoded, "AES"), GCMParameterSpec(128, iv))
         c.updateAAD(path.toByteArray())
-        val data = c.doFinal(json.writeValueAsBytes(values + ("nonce" to n["nonce"].asString())))
+        val data = c.doFinal(plaintext(n["nonce"].asString()).toByteArray())
         val b64 = Base64.getUrlEncoder().withoutPadding()
         return mapOf("kem" to b64.encodeToString(enc.encapsulation()), "iv" to b64.encodeToString(iv), "data" to b64.encodeToString(data))
     }
@@ -150,6 +156,10 @@ class Browser(
         id: String,
         password: String,
     ): Res = post("/api/auth/login", mapOf("loginId" to id, "sealed" to seal("/api/auth/login", mapOf("password" to password))))
+
+    /** 가입 요청 — ID 는 봉투 밖, 나머지 칸은 봉투에 넣는다 (docs/06. 사용자 관리.md §5-8) */
+    fun signup(values: Map<String, String>): Res =
+        post("/api/auth/signup", mapOf("loginId" to values["loginId"].orEmpty(), "sealed" to seal("/api/auth/signup", values - "loginId")))
 
     companion object {
         /** ML-KEM-768 SubjectPublicKeyInfo 의 앞부분 — 원래 키 1184바이트 앞에 붙는다 */

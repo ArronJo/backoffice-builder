@@ -42,7 +42,7 @@
 | `/api/auth/login` | `{loginId, role, mustChangePassword}` · 401 `LOGIN_FAILED` / `ACCOUNT_LOCKED` · 400 `NONCE` |
 | `/api/session/status` | `{active, remaining, absoluteRemaining, ended: {reason, message, at, ip} \| null}` — 마지막 사용 시각을 바꾸지 않는다 |
 | `/api/session/extend` | 같은 모양 |
-| `/api/auth/signup` `{loginId, employeeNo, name, deptCode, reason}` | `{message}` — 로그인하지 않아도 된다. 문구는 언제나 같다(ID 가 있는지 알 수 없다). 400 형식 오류 · 대기 100건 초과 (docs/06 §5) |
+| `/api/auth/signup` `{loginId, sealed}` — 봉투 안 `{employeeNo, name, deptCode, reason, nonce}` | `{message}` — 로그인하지 않아도 된다. 문구는 언제나 같다(ID 가 있는지 알 수 없다). 400 형식 오류 · 대기 100건 초과 (docs/06 §5) |
 | `/api/signup/requests` | primary-owner — 가입 요청 대기 · 최근 30일 처리 `[{id, loginId, name(가림), employeeNo, deptCode, reason, requestedIp, requestedAt, status, role, reviewer, reviewedAt, rejectReason, taken}]` |
 | `/api/signup/requests/approve` `{id, role, sealed}` | 봉투 `password`(본인). `{message, loginId, tempPassword}` — 임시 비밀번호는 이 응답에만 · 400 `PASSWORD_MISMATCH` |
 | `/api/signup/requests/reject` `{id, reason, sealed}` | 봉투 `password`(본인). `{message}` |

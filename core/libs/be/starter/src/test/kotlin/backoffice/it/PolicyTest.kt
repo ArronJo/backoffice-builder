@@ -955,7 +955,7 @@ class PolicyTest {
     @Order(70)
     fun `가입 요청 — 로그인 없이 요청, 결과 문구는 하나, primary-owner 만 승인 · 반려, 승인하면 임시 비밀번호로 로그인`() {
         val guest = Browser(port)
-        val ask = { id: String -> guest.post("/api/auth/signup", mapOf("loginId" to id, "employeeNo" to "S-$id", "name" to "박가입", "deptCode" to "D1", "reason" to "업무 배정")) }
+        val ask = { id: String -> guest.signup(mapOf("loginId" to id, "employeeNo" to "S-$id", "name" to "박가입", "deptCode" to "D1", "reason" to "업무 배정")) }
         // 처음에는 꺼져 있다 — 로그인 화면에 버튼이 없고 요청도 받지 않는다 (docs/16. 화면.md §1-38)
         assertNull(guest.post("/api/health").body["signup"])
         assertEquals("SIGNUP_CLOSED", ask("joiner01").code())
@@ -986,6 +986,13 @@ class PolicyTest {
         }
         assertEquals(2L, pending("joiner01"))
         assertEquals(1L, pending("staff001"))
+        // 봉투 없이 평문으로 보낸 옛 형식은 받지 않는다 · 다른 API 용 봉투도 열리지 않는다 (docs/06. 사용자 관리.md §5-8)
+        val fields = mapOf("employeeNo" to "S-j2", "name" to "박가입", "deptCode" to "D1", "reason" to "업무 배정")
+        val plain = guest.post("/api/auth/signup", fields + ("loginId" to "joiner02"))
+        assertEquals(400, plain.status, plain.toString())
+        val moved = guest.post("/api/auth/signup", mapOf("loginId" to "joiner02", "sealed" to guest.seal("/api/auth/login", fields)))
+        assertEquals("ENVELOPE", moved.code(), moved.toString())
+        assertEquals(0L, pending("joiner02"))
         // 형식이 틀리면 알린다 — ID 가 있는지와는 상관없다
         assertEquals("ID 는 영문 · 숫자 5 ~ 20자입니다.", ask("a!").message())
 

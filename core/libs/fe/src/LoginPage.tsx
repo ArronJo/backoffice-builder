@@ -210,7 +210,9 @@ function SignupDialog({ opened, onClose, onDone }: { opened: boolean; onClose: (
     setBusy(true);
     setNotice(null);
     try {
-      const r = await post<{ message: string }>('/api/auth/signup', { loginId, name, employeeNo, deptCode, reason });
+      // 사번 · 이름 · 부서 코드 · 요청 사유는 봉투(ML-KEM-768 + AES-256-GCM)에 넣는다. ID 는 로그인처럼 밖에 둔다 (docs/06. 사용자 관리.md §5-8)
+      const sealed = await sealFor('/api/auth/signup', { employeeNo, name, deptCode, reason });
+      const r = await post<{ message: string }>('/api/auth/signup', { loginId, sealed });
       reset();
       onDone(r.message);
     } catch (err) {

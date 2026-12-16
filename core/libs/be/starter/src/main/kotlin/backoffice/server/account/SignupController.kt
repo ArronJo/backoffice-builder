@@ -40,6 +40,16 @@ class SignupController(
     private val props: BackofficeProperties,
     private val settings: SystemSettings,
 ) {
+    /**
+     * 가입 요청 본문 — ID 만 그대로, 사번 · 이름 · 부서 코드 · 요청 사유는 봉투([sealed], ML-KEM-768 + AES-256-GCM)에 넣어 보낸다 (docs/06. 사용자 관리.md §5-8).
+     * ID 를 봉투 밖에 두는 것은 로그인과 같다 — 같은 요청 거절(docs/02. API 규칙.md §4-4)이 봉투를 비교에서 빼므로, 봉투만 있으면 같은 IP 의 다른 요청이 같은 요청으로 보인다.
+     */
+    data class SignupBody(
+        val loginId: String = "",
+        val sealed: Sealed? = null,
+    )
+
+    /** 봉투를 연 뒤의 요청 — 감사 기록에는 이것을 남긴다(이름은 가려서) */
     data class SignupRequest(
         val loginId: String = "",
         val employeeNo: String = "",
@@ -88,9 +98,9 @@ class SignupController(
 
     /** 가입 요청 — 로그인 없이. 결과 문구는 언제나 같다(형식 오류 · 한도 초과만 다르다) */
     @BackofficeApi(public = true, action = ACTION_REQUEST)
-    @PostMapping("/api/auth/signup")
+    @PostMapping(PATH)
     fun request(
-        @RequestBody body: SignupRequest,
+        @RequestBody sent: SignupBody,
         req: HttpServletRequest,
     ): Map<String, String> {
         val ctx = RequestContext.of(req)
@@ -98,6 +108,10 @@ class SignupController(
         ctx.actor = ctx.clientIp
         // 시스템 설정에서 꺼 두면 받지 않는다 — 로그인 화면에도 버튼이 보이지 않는다 (docs/16. 화면.md §1-38)
         if (!settings.on(SystemSettings.Switch.SIGNUP)) throw ApiException(403, "SIGNUP_CLOSED", "지금은 회원 가입을 받지 않습니다. 관리자에게 문의하세요.", "DENIED")
+        val v = envelopes.open(sent.sealed, PATH)
+        val body = SignupRequest(sent.loginId, v["employeeNo"].orEmpty(), v["name"].orEmpty(), v["deptCode"].orEmpty(), v["reason"].orEmpty())
+        // 감사 기록에는 봉투(<비밀번호>) 대신 연 내용을 남긴다 — 이름은 @Pii 로 가려진다
+        ctx.requestBody = body
         PasswordRule.newIdViolation(body.loginId)?.let { throw ApiException.invalid(it) }
         val employeeNo = body.employeeNo.trim()
         val name = body.name.trim()
@@ -271,6 +285,7 @@ class SignupController(
     }
 
     companion object {
+        const val PATH = "/api/auth/signup"
         const val ACTION_REQUEST = "SIGNUP_REQUEST"
         const val ACTION_APPROVE = "SIGNUP_APPROVE"
         const val ACTION_REJECT = "SIGNUP_REJECT"
