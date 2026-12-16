@@ -84,7 +84,7 @@ scripts/keys/gen-keypair.sh kem keys/login-kem
 | `db-backup-aes-1.key` | AES-256-GCM | DB 백업 파일(`backups/*.db.enc`)을 암호화한다. 개인정보 키와 일부러 나눴다 | 백업으로 되살릴 수 없다 |
 | `upload-file-aes-1.key` | AES-256-GCM | 첨부 파일은 파일마다 새 키(파일 키)로 암호화하고, 이 키가 그 파일 키와 파일 이름을 감싼다 | 첨부 파일을 열 수 없다 |
 | `audit-log-hmac.key` | HMAC-SHA256 | 감사 로그를 한 줄씩 앞 줄과 사슬로 묶는다. 누가 지우거나 고치면 검증에서 드러난다. 바꾸지 않는 키다 | 감사 로그가 고쳐지지 않았음을 증명할 수 없다 |
-| `password-pepper.key` | HMAC-SHA256 | 비밀번호 해시(Argon2id)에 섞는 서버만 아는 값. DB 가 새어도 비밀번호를 대입해 맞혀 보기 어렵게 한다 | 모든 계정이 로그인할 수 없다 — primary-owner 는 비상 재설정(`server/bin/primary-owner.sh reset`), 나머지는 관리자 초기화로 비밀번호를 다시 정한다 |
+| `password-pepper.key` | HMAC-SHA256 | 비밀번호를 저장할 때 ① 이 키로 HMAC-SHA256 을 계산하고 ② 그 결과를 Argon2id 로 해시해 DB 에 둔다 — 저장값 = Argon2id( base64( HMAC-SHA256(페퍼, 비밀번호) ) ). 페퍼는 서버만 알아서, DB 가 새어도 비밀번호를 대입해 맞혀 보기 어렵다 | 모든 계정이 로그인할 수 없다 — primary-owner 는 비상 재설정(`server/bin/primary-owner.sh reset`), 나머지는 관리자 초기화로 비밀번호를 다시 정한다 |
 | `login-kem.key` · `login-kem.pub` | ML-KEM-768 (양자 내성 키 교환) | 로그인 화면이 공개 키(`.pub`)로 비밀값을 감싸 비밀번호를 암호화해 보내고, 서버가 비공개 키(`.key`)로 푼다 | 다시 만들면 된다 — 저장된 데이터를 풀 때 쓰지 않는다 |
 
 - 파일 이름 끝의 `-1` 은 키 ID(`--kid`)다. 키를 바꿀 때는 새 번호로 새 파일을 만든다 — 옛 데이터는 옛 키 ID 로 풀린다 ([`docs/10. 암호화/06. 키 발급.md`](docs/10.%20암호화/06.%20키%20발급.md) §3-6).
