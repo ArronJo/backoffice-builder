@@ -1,0 +1,52 @@
+<!--
+  공통 라이브러리의 서버 로그 설정 — 업무 프로젝트는 이 파일을 따로 두지 않는다 (docs/07. 개인정보 처리.md §2).
+  · Spring Boot 의 defaults.xml include 는 마스킹 등록보다 앞에 둔다 — 뒤에 두면 wEx 가 다시 등록돼 원문이 찍힌다 (§2-6)
+  · 메시지 이름 3개와 예외 이름 10개를 모두 마스킹 변환기로 바꾼다. 패턴에 예외 이름(%xEx)을 반드시 적는다 (§2-4)
+  · 구조화 로그(JSON)는 쓰지 않는다 (§2-8). 기동할 때 LogMaskingSelfTest 가 결과로 확인한다 (§2-7)
+-->
+<configuration>
+  <include resource="org/springframework/boot/logging/logback/defaults.xml" />
+
+  <conversionRule conversionWord="msg" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="m" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="message" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="ex" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="exception" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="throwable" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="xEx" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="xException" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="xThrowable" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="rEx" class="backoffice.logging.MaskingThrowableConverters$RootCauseFirst" />
+  <conversionRule conversionWord="rootException" class="backoffice.logging.MaskingThrowableConverters$RootCauseFirst" />
+  <conversionRule conversionWord="wex" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="wEx" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+
+  <!-- 보관 기간 — 기본 5년(1826일). 업무 프로젝트가 설정으로 바꾸되 1년 아래로는 기동이 막힌다 (docs/07. 개인정보 처리.md §2-9) -->
+  <springProperty name="BO_LOG_DIR" source="backoffice.log.dir" defaultValue="logs" />
+  <springProperty name="BO_LOG_DAYS" source="backoffice.log.retention-days" defaultValue="1826" />
+  <property name="BO_PATTERN" value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%t] %logger{39} : %msg%n%xEx" />
+
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>${BO_PATTERN}</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+    <file>${BO_LOG_DIR}/server.log</file>
+    <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
+      <fileNamePattern>${BO_LOG_DIR}/server.%d{yyyy-MM-dd}.log.gz</fileNamePattern>
+      <maxHistory>${BO_LOG_DAYS}</maxHistory>
+    </rollingPolicy>
+    <encoder>
+      <pattern>${BO_PATTERN}</pattern>
+      <charset>UTF-8</charset>
+    </encoder>
+  </appender>
+
+  <root level="INFO">
+    <appender-ref ref="CONSOLE" />
+    <appender-ref ref="FILE" />
+  </root>
+</configuration>

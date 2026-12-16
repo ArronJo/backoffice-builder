@@ -1,0 +1,288 @@
+/*
+ * 문서 본문 — 보기 · 팝업 · 에디터가 같은 값을 쓴다 (docs/22. 공지사항.md §3, 값의 원본은 docs/16. 화면.md §6).
+ * 글자 단계 · 색은 Atlas 토큰(styles/atlas.css 의 var(--text-*) · var(--color-*))만 쓴다 — 다크 모드는 토큰이 알아서 바뀐다.
+ * 본문 body 16 / 1.75 · 제목 1 = title(28 · 500) · 제목 2 = headword(19 · 600) · 제목 3 = lead 크기(17 · 600).
+ * 표 크기 조절 바(resize*, bar*)는 tableResize.ts 가 이 파일의 클래스 이름을 그대로 쓴다 — 이름을 바꾸지 않는다.
+ * .doc.doc 은 ProseMirror 기본 규칙보다 우선하게 하려는 것이다.
+ */
+.doc {
+  --doc-width: 880px;
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+.doc.doc :global(.ProseMirror) {
+  box-sizing: border-box;
+  min-height: 320px;
+  padding: 32px max(24px, calc((100% - var(--doc-width)) / 2));
+  outline: none;
+  cursor: text;
+  white-space: pre-wrap;
+  word-break: keep-all;
+}
+
+.doc.doc p {
+  min-height: 1.75em;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.doc.doc h1 {
+  margin: 40px 0 16px;
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  letter-spacing: var(--text-title--letter-spacing);
+  font-weight: 500;
+}
+
+.doc.doc h2 {
+  margin: 32px 0 12px;
+  font-size: var(--text-headword);
+  line-height: var(--text-headword--line-height);
+  font-weight: 600;
+}
+
+.doc.doc h3 {
+  margin: 24px 0 8px;
+  font-size: var(--text-lead);
+  line-height: var(--text-lead--line-height);
+  font-weight: 600;
+}
+
+.doc.doc strong {
+  font-weight: 600;
+}
+
+.doc.doc a {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule-strong);
+  text-underline-offset: 4px;
+}
+
+.doc.doc a:hover {
+  text-decoration-color: var(--color-ink);
+}
+
+.doc.doc ul,
+.doc.doc ol {
+  margin: 0 0 16px;
+  padding-left: 24px;
+}
+
+.doc.doc ul {
+  list-style: disc;
+}
+
+.doc.doc ol {
+  list-style: decimal;
+}
+
+.doc.doc li {
+  margin: 0 0 4px;
+}
+
+.doc.doc li::marker {
+  color: var(--color-graphite);
+}
+
+.doc.doc li > p {
+  margin: 0;
+}
+
+.doc.doc li > ul,
+.doc.doc li > ol {
+  margin: 4px 0 0;
+}
+
+/* 인용 — 바탕 없이 왼쪽 rule 띠와 graphite 글자(Atlas: 그림자 · 면 대신 선) */
+.doc.doc blockquote {
+  margin: 16px 0 24px;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--color-rule-strong);
+  color: var(--color-graphite);
+}
+
+.doc.doc blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.doc.doc hr {
+  margin: 32px 0;
+  border: 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.doc.doc hr:global(.ProseMirror-selectednode) {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 4px;
+}
+
+.docImage {
+  margin: 16px 0 24px;
+}
+
+/* 첫 줄 · 끝 줄은 바깥 여백을 쓰지 않는다 — 판의 안쪽 여백과 겹치지 않게 */
+.doc.doc > :first-child,
+.doc.doc :global(.ProseMirror) > :first-child {
+  margin-top: 0;
+}
+
+.doc.doc > :last-child,
+.doc.doc :global(.ProseMirror) > :last-child {
+  margin-bottom: 0;
+}
+
+/* 표 — rule 선만, 머리 칸은 field 바탕 · graphite 글자(Atlas data-table) */
+.doc.doc table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.doc.doc :global(.tableWrapper),
+.tableScroll {
+  margin: 16px 0 24px;
+  overflow-x: auto;
+}
+
+.doc.doc td,
+.doc.doc th {
+  position: relative;
+  min-width: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-rule);
+  font-size: var(--text-caption);
+  line-height: 24px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.doc.doc th {
+  background-color: var(--color-field);
+  color: var(--color-graphite);
+  font-weight: 500;
+  text-align: left;
+}
+
+.doc.doc td p,
+.doc.doc th p {
+  min-height: 24px;
+  margin: 0;
+  font-size: var(--text-caption);
+  line-height: 24px;
+}
+
+/* 표 크기 조절 바 — 안쪽 경계 · 마지막 열 · 표 전체 (tableResize.ts) */
+.resizeLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 0;
+  height: 0;
+}
+
+.resizeBar {
+  position: absolute;
+  width: 7px;
+  margin-left: -3px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizeBar::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+}
+
+.barInner:hover::after {
+  background-color: var(--color-ink);
+}
+
+.barLast::after {
+  background-color: var(--color-rule-strong);
+}
+
+.barLast:hover::after {
+  background-color: var(--color-ink);
+}
+
+.barTable::after {
+  background-color: var(--color-graphite);
+}
+
+.barTable:hover::after {
+  background-color: var(--color-ink);
+}
+
+/* 표에서 고른 칸 — 형광펜(marker) 색을 옅게 */
+.doc :global(.selectedCell)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-color: color-mix(in srgb, var(--color-marker) 40%, transparent);
+  pointer-events: none;
+}
+
+.imageBox {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  vertical-align: top;
+  line-height: 0;
+}
+
+/* 에디터 기본 여백이 상자를 늘려 조절 바가 이미지 가운데에서 벗어나지 않게 한다 */
+.imageBox img {
+  margin: 0;
+}
+
+.imageSelected {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
+}
+
+/* 이미지 양옆의 크기 조절 바 */
+.handle {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 48px;
+  max-height: 80%;
+  padding: 0;
+  border: 1px solid var(--color-paper);
+  border-radius: 4px;
+  background-color: var(--color-ink);
+  cursor: ew-resize;
+  opacity: 0.5;
+  touch-action: none;
+  transform: translateY(-50%);
+}
+
+.handleLeft {
+  left: -4px;
+}
+
+.handleRight {
+  right: -4px;
+}
+
+.imageBox:hover .handle,
+.imageSelected .handle,
+.handle:focus-visible {
+  opacity: 1;
+}
+
+.handle:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}

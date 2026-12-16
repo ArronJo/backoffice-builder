@@ -1,0 +1,6 @@
+# 빌더 저장소 Kotlin 형식 — 업무 프로젝트에 생성하는 .editorconfig 와 같다 (docs/15. 품질 검사.md §2-1)
+root = true
+
+[*.{kt,kts}]
+max_line_length = 180
+ktlint_code_style = ktlint_official

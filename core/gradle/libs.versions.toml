@@ -1,0 +1,75 @@
+# 버전 · 라이선스 근거: docs/13. 기술 스택.md §1 · docs/14. 빌더 구조.md §5-3-7 · docs/15. 품질 검사.md §6
+# 버전은 이 파일에만 적는다. Spring Boot BOM 이 정하는 것(Jackson · Hibernate · Logback 등)은 BOM 을 따른다
+[versions]
+kotlin = "2.4.21"
+spring-boot = "4.1.2"
+# Spring Boot BOM 과 같은 버전 — 13 §1-10 · §1-16
+spring-security = "7.1.2"
+bcprov = "1.87"
+bucket4j = "8.22.0"
+yauaa = "8.3.0"
+# 딸려 오는 Jackson 2 를 올린다 — 13 §1-19
+jackson2 = "2.23.0"
+# Jackson 3 — Spring Boot BOM(3.1.7)보다 한 패치 위로, 모든 모듈을 하나로 맞춘다 (json-schema-validator 3.0.9 가 3.1.8 을 요구) — 13 §1-22
+jackson3 = "3.1.8"
+json-schema-validator = "3.0.9"
+freemarker = "2.3.35"
+# 업로드 파일의 형식을 내용으로 판별 — docs/21. 파일 저장.md §4-5
+tika = "4.2.0"
+# PDF 능동 내용 검사 — 문서 구조를 읽어 PdfScan 과 함께 검사한다 (docs/21. 파일 저장.md §4-2-1, 사용자 결정 2026-12-15)
+pdfbox = "3.0.8"
+ktlint = "1.8.0"
+archunit = "1.5.1"
+cyclonedx-gradle = "3.6.1"
+cyclonedx-core = "13.5.0"
+spotless = "8.11.0"
+detekt = "1.23.8"
+
+[libraries]
+tika-core = { module = "org.apache.tika:tika-core", version.ref = "tika" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
+jackson2-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson2" }
+jackson3-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson3" }
+
+kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect", version.ref = "kotlin" }
+
+# 버전은 BOM 이 정한다
+jackson-databind = { module = "tools.jackson.core:jackson-databind" }
+jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+jackson-dataformat-yaml = { module = "tools.jackson.dataformat:jackson-dataformat-yaml" }
+jackson-dataformat-csv = { module = "tools.jackson.dataformat:jackson-dataformat-csv" }
+logback-classic = { module = "ch.qos.logback:logback-classic" }
+slf4j-api = { module = "org.slf4j:slf4j-api" }
+commons-logging = { module = "commons-logging:commons-logging" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc" }
+hibernate-community-dialects = { module = "org.hibernate.orm:hibernate-community-dialects" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
+spring-boot-starter-jdbc = { module = "org.springframework.boot:spring-boot-starter-jdbc" }
+spring-boot-flyway = { module = "org.springframework.boot:spring-boot-flyway" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+junit-bom = { module = "org.junit:junit-bom" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+spring-security-crypto = { module = "org.springframework.security:spring-security-crypto", version.ref = "spring-security" }
+spring-security-web = { module = "org.springframework.security:spring-security-web", version.ref = "spring-security" }
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bcprov" }
+bucket4j = { module = "com.bucket4j:bucket4j_jdk17-core", version.ref = "bucket4j" }
+yauaa = { module = "nl.basjes.parse.useragent:yauaa", version.ref = "yauaa" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
+freemarker = { module = "org.freemarker:freemarker", version.ref = "freemarker" }
+ktlint-rule-engine = { module = "com.pinterest.ktlint:ktlint-rule-engine", version.ref = "ktlint" }
+ktlint-ruleset-standard = { module = "com.pinterest.ktlint:ktlint-ruleset-standard", version.ref = "ktlint" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
+cyclonedx-core = { module = "org.cyclonedx:cyclonedx-core-java", version.ref = "cyclonedx-core" }
+detekt-cli = { module = "io.gitlab.arturbosch.detekt:detekt-cli", version.ref = "detekt" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+kotlin-jpa = { id = "org.jetbrains.kotlin.plugin.jpa", version.ref = "kotlin" }
+cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx-gradle" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

@@ -1,0 +1,23 @@
+# 게시판 — 직원 모두 읽고, owner 이상이 쓴다 (작성자 본인만 고치는 권한 구조가 아직 없다)
+scope: all
+attachments: true
+menu:
+  id: board
+  name: 게시판
+  order: 30
+  features:
+    list:   { minRole: user }
+    detail: { minRole: user }
+    create: { minRole: owner }
+    update: { minRole: owner }
+    delete: { minRole: owner }
+entity:
+  name: Board
+  table: board
+  numberPrefix: BRD
+  fields:
+    - { name: title,   label: 제목, type: string, required: true, maxLength: 100, list: true, search: true }
+    - { name: content, label: 내용, type: richtext, required: true }
+# 대시보드 카드 (docs/14. 빌더 구조.md §6-14)
+dashboard:
+  - { type: recent, label: 최근 게시글, size: 5 }

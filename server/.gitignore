@@ -1,0 +1,10 @@
+# 업무 서버 — Git 에 넣지 않는다 (docs/10. 암호화/08. 키 사용.md §1-7)
+# 이 서버의 키 · DB · DB 백업은 저장소 최상위 keys/ · data/ · backups/ 에 있다 (최상위 .gitignore 가 뺀다).
+# 아래 keys/ · data/ · backups/ 는 이 폴더에 다시 생겨도 빠지게 둔다
+keys/
+data/
+backups/
+logs/
+be/build/
+be/.gradle/
+be/.kotlin/

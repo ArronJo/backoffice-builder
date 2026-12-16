@@ -1,0 +1,43 @@
+package backoffice.server.config
+
+import org.springframework.boot.EnvironmentPostProcessor
+import org.springframework.boot.SpringApplication
+import org.springframework.core.env.ConfigurableEnvironment
+import org.springframework.core.env.MapPropertySource
+
+/**
+ * 공통 라이브러리가 정하는 Spring Boot 기본값 — 업무 프로젝트의 application.properties 보다 우선순위가 낮다.
+ * 업무 Flyway 는 공통 표가 이미 있는 DB 에 올라가므로 baseline 0 에서 시작한다.
+ */
+class BackofficeDefaults : EnvironmentPostProcessor {
+    override fun postProcessEnvironment(
+        environment: ConfigurableEnvironment,
+        application: SpringApplication,
+    ) {
+        environment.propertySources.addLast(
+            MapPropertySource(
+                "backoffice-defaults",
+                mapOf(
+                    "spring.flyway.baseline-on-migrate" to "true",
+                    "spring.flyway.baseline-version" to "0",
+                    "spring.jpa.open-in-view" to "false",
+                    "spring.jpa.hibernate.ddl-auto" to "none",
+                    "spring.jpa.database-platform" to "org.hibernate.community.dialect.SQLiteDialect",
+                    "spring.main.banner-mode" to "off",
+                    "server.error.whitelabel.enabled" to "false",
+                    "server.server-header" to "",
+                    // 업로드 — 파일 하나 30MB. 임계값이 상한보다 커서 평문이 임시 파일로 디스크에 내려가지 않는다 (docs/21. 파일 저장.md §3-4 · §5)
+                    "spring.servlet.multipart.max-file-size" to "30MB",
+                    "spring.servlet.multipart.max-request-size" to "31MB",
+                    "spring.servlet.multipart.file-size-threshold" to "32MB",
+                    "server.tomcat.max-swallow-size" to "32MB",
+                    // 부품 머리글 — 파일 이름 200자(한글이면 UTF-8 600바이트)가 들어가야 한다. 톰캣 기본 512바이트로는 한글 150자부터 거절된다
+                    "server.tomcat.max-part-header-size" to "2KB",
+                    // 구조화 로그(JSON)는 쓰지 않는다 — 마스킹 변환기를 지나지 않는다 (docs/07. 개인정보 처리.md §2-8)
+                    "logging.structured.format.console" to "",
+                    "logging.structured.format.file" to "",
+                ),
+            ),
+        )
+    }
+}

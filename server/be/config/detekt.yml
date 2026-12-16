@@ -1,0 +1,18 @@
+# detekt 규칙 — 업무 프로젝트 · 공통 라이브러리 공통 (docs/15. 품질 검사.md §2-1 · §5-1). 기본 규칙에 덧붙인 것만 적는다
+build:
+  maxIssues: 0
+style:
+  MaxLineLength:
+    maxLineLength: 180
+  ReturnCount:
+    max: 4
+  MagicNumber:
+    excludes: ['**/test/**', '**/generated/**']
+complexity:
+  LongParameterList:
+    constructorThreshold: 30
+    functionThreshold: 10
+  TooManyFunctions:
+    excludes: ['**/test/**']
+  LongMethod:
+    threshold: 120

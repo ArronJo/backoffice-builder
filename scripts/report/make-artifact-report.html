@@ -1,0 +1,287 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>보안 산출물 생성 과정</title>
+<!-- scripts/report/make-artifact-report.py 가 만든다. 직접 고치지 않는다. 외부 요청이 없다 — 글꼴은 설치된 것만 쓴다 (망분리) -->
+<style>
+/*STYLE*/
+/* 결과 보기 팝업 */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--navy);background:var(--navy);color:#fff;
+  font:700 13.5px var(--font);padding:7px 14px;border-radius:8px;cursor:pointer}
+.btn:hover{background:var(--navy3)}
+.btn.ghost{background:#fff;color:var(--navy)}
+.card .btn{margin-top:12px}
+.path{font-family:var(--mono);font-size:12.5px;color:var(--navy2);word-break:break-all}
+.bignum{font-size:30px;font-weight:800;color:var(--navy);line-height:1.1}
+.bignum small{font-size:14px;color:var(--mute);font-weight:600}
+/* 팝업이 열려 있으면 뒤 배경은 스크롤되지 않는다 — 열 때 html 에 pop-open 을 붙이고 닫힐 때 뗀다 */
+html.pop-open,html.pop-open body{overflow:hidden}
+dialog.pop{overscroll-behavior:contain;width:min(1100px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:0;border:none;border-radius:14px;
+  box-shadow:0 20px 60px rgba(11,35,64,.35);color:var(--ink);font-family:var(--font)}
+dialog.pop::backdrop{background:rgba(8,25,43,.55)}
+.pop .hd{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 22px;background:var(--navy);color:#fff;
+  position:sticky;top:0;z-index:2}
+.pop .hd h3{margin:0;color:#fff;font-size:16px;word-break:break-all}
+.pop .hd button{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:6px;padding:4px 12px;cursor:pointer;font:600 13px var(--font)}
+.pop .bd{padding:18px 22px 22px}
+.pop .meta{display:grid;grid-template-columns:200px 1fr;gap:4px 14px;font-size:13.5px;margin-bottom:14px}
+.pop .meta dt{color:var(--mute)}
+.pop .meta dd{margin:0;color:var(--ink);font-weight:600}
+.tabs{display:flex;gap:6px;margin:6px 0 12px;flex-wrap:wrap;align-items:center}
+.tabs button{border:1px solid var(--line);background:#fff;border-radius:20px;padding:5px 14px;font:700 13px var(--font);color:var(--ink2);cursor:pointer}
+.tabs button[aria-selected="true"]{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tabs input{margin-left:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:14px var(--font);min-width:220px}
+.pop pre{background:#0F1E30;color:#D6E3F0;border-radius:10px;padding:14px 16px;font:12.5px/1.55 var(--mono);overflow:auto;max-height:60vh;margin:0}
+.pop .tbwrap{max-height:56vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.pop table.tb{min-width:720px}
+.pop table.tb th{position:sticky;top:0}
+.pop table.tb td{font-size:13px;padding:7px 10px;word-break:break-all}
+.pop .cnt{font-size:13px;color:var(--mute);margin-top:8px}
+/* 라이선스 판정 색 — 위반 빨강 · 주의 주황 · 조건부 파랑 */
+tr.lv-bad td{background:var(--redbg)!important;color:#7A2E24;font-weight:600}
+tr.lv-bad td:first-child{box-shadow:inset 4px 0 0 var(--red)}
+tr.lv-warn td{background:var(--propbg)!important;color:#7A4510}
+tr.lv-warn td:first-child{box-shadow:inset 4px 0 0 var(--prop)}
+tr.lv-cond td{background:var(--factbg)!important}
+tr.lv-cond td:first-child{box-shadow:inset 4px 0 0 var(--fact)}
+.vcards{display:flex;flex-direction:column;gap:10px}
+.vcard{border:1px solid var(--line);border-radius:10px;padding:14px 18px;background:#fff}
+.vcard.lv-bad{background:var(--redbg);border-color:var(--red);box-shadow:inset 5px 0 0 var(--red)}
+.vcard.lv-warn{background:var(--propbg);border-color:var(--propbd);box-shadow:inset 5px 0 0 var(--prop)}
+.vcard.lv-cond{background:var(--factbg);border-color:var(--factbd);box-shadow:inset 5px 0 0 var(--fact)}
+.vcard .vh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:15px;color:var(--navy)}
+.vcard .vb{font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px;background:#fff;border:1px solid currentColor}
+.vcard.lv-bad .vb{color:var(--red)}.vcard.lv-warn .vb{color:var(--prop)}.vcard.lv-cond .vb{color:var(--fact)}
+.vcard dl{display:grid;grid-template-columns:140px 1fr;gap:6px 14px;margin:10px 0 0;font-size:14px}
+.vcard dt{color:var(--mute)}.vcard dd{margin:0;color:var(--ink2)}
+@media (max-width:760px){.vcard dl{grid-template-columns:1fr}}
+.verdict{border-radius:10px;padding:14px 18px;font-size:15px;margin:0 0 12px}
+.verdict.bad{background:var(--redbg);border:2px solid var(--red);color:#7A2E24}
+.verdict.bad b{color:var(--red)}
+.verdict.ok{background:var(--okbg);border:1px solid var(--okbd);color:var(--ok)}
+.lvkey{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:10px 0 0}
+.lvkey span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.lvkey .k-bad::before{background:var(--redbg);box-shadow:inset 3px 0 0 var(--red)}
+.lvkey .k-warn::before{background:var(--propbg);box-shadow:inset 3px 0 0 var(--prop)}
+.lvkey .k-cond::before{background:var(--factbg);box-shadow:inset 3px 0 0 var(--fact)}
+@media (max-width:760px){.pop .meta{grid-template-columns:1fr}.tabs input{margin-left:0;min-width:0;width:100%}}
+</style></head><body><div class="doc">
+
+<header class="cover"><div class="kicker">BACKOFFICE-BUILDER · 보안 산출물</div>
+<h1>SBOM · CBOM 은 <em>빌드할 때</em> 만들어진다</h1>
+<div class="cs">무엇이 · 어떤 과정으로 · 어디에 · 어떤 내용으로 생기는지 — 각 산출물의 실제 결과는 「결과 보기」 로 연다</div>
+<div class="kw"><span>SBOM</span><span>CBOM</span><span>CycloneDX</span><span>오픈소스 고지</span><span>라이선스 검사</span></div>
+<div class="meta">만든 시각 {{made}} · 원본: <code>scripts/report/make-artifact-report.py</code> 가 빌드 산출물을 읽어 만든다</div>
+</header>
+
+<section class="s" id="s1">
+<div class="eyebrow">§1 한눈에</div><h2 class="t">산출물 네 가지</h2>
+<div class="sub">SBOM(Software Bill of Materials)은 프로그램에 들어간 <b>부품(라이브러리) 목록</b>, CBOM(Cryptography Bill of Materials)은 프로그램이 쓰는 <b>암호 알고리즘 목록</b>이다. 둘 다 CycloneDX(OWASP 가 관리하는 BOM 표준 형식) JSON 으로 쓴다.</div>
+<div class="rule"></div>
+<div class="grid g2">
+  <div class="card"><h4>BE SBOM</h4><div class="bignum">{{be}} <small>구성요소</small></div>
+    <p>서버 쪽 jar 들이 실행할 때 싣는 라이브러리 · 버전 · 해시 · 라이선스 원문</p>
+    <p class="path">core/build/reports/cyclonedx/bom.json</p>
+    <p class="dim">생기는 때: <code>./gradlew build</code> (<a href="#s2-1">§2-1</a>)</p>
+    <button class="btn" data-open="be">결과 보기</button></div>
+  <div class="card"><h4>CBOM</h4><div class="bignum">{{cbom}} <small>알고리즘</small></div>
+    <p>공통 라이브러리가 쓰는 암호 알고리즘 · 용도 · 하는 일</p>
+    <p class="path">core/build/reports/cbom/cbom.json</p>
+    <p class="dim">생기는 때: <code>./gradlew build</code> (<a href="#s2-1">§2-1</a>)</p>
+    <button class="btn" data-open="cbom">결과 보기</button></div>
+  <div class="card"><h4>FE SBOM</h4><div class="bignum">{{fe}} <small>구성요소</small></div>
+    <p>화면(Next.js) 이 실행할 때 쓰는 npm 패키지 목록 — 개발 도구는 뺀다</p>
+    <p class="path">examples/sample/fe/fe.cdx.json</p>
+    <p class="dim">생기는 때: <code>npm run build</code> (<a href="#s2-2">§2-2</a>)</p>
+    <button class="btn" data-open="fe">결과 보기</button></div>
+  <div class="card"><h4>오픈소스 고지 목록</h4><div class="bignum">{{oss}} <small>패키지</small></div>
+    <p>BE · FE SBOM 을 합쳐 이름 · 버전 · 라이선스 · 원문만 남긴 것. 화면 <code>/oss</code> 가 읽는다</p>
+    <p class="path">examples/sample/fe/public/oss.json</p>
+    <p class="dim">생기는 때: <code>cli oss</code> 를 실행할 때만 (<a href="#s2-3">§2-3</a>)</p>
+    <button class="btn" data-open="oss">결과 보기</button></div>
+</div>
+<h3 id="s1-1">1-1. 라이선스 판정</h3>
+{{verdictBox}}
+<div class="lvkey"><span class="k-bad">위반 {{forbidden}} — GPL · AGPL 만 고를 수 있다 (검사 실패)</span><span class="k-warn">주의 {{choice}} — GPL 이 있으나 다른 라이선스를 고를 수 있다</span><span class="k-warn">주의 {{unknownv}} — 라이선스 확인 필요</span><span class="k-cond">조건부 {{lgpl}} — LGPL, 수정하지 않고 쓴다</span></div>
+<p class="src">판정: <code>cli licenses --report</code> (규칙: <a href="../docs/15.%20%ED%92%88%EC%A7%88%20%EA%B2%80%EC%82%AC.md">docs/15. 품질 검사.md</a> §4-1 · §4-8). 결과 보기 팝업에서도 같은 색으로 표시하고 위로 올린다. ‘왜 · 확인할 것’ 은 자체 판정이며 법률 검토가 아니다.</p>
+<div class="kbox blue"><b>여기 수치는 이 보고서를 만든 순간의 빌드 결과다.</b> 의존성을 바꾸고 다시 빌드하면 달라진다. 다시 만드는 명령은 <a href="#s5">§5</a>.</div>
+</section>
+
+<section class="s" id="s2">
+<div class="eyebrow">§2 만들어지는 과정</div><h2 class="t">무엇을 읽어 무엇을 쓰나</h2>
+<div class="rule"></div>
+
+<h3 id="s2-1">2-1. BE 빌드 — <code>./gradlew build</code></h3>
+<div class="hflow">
+  <div class="fnode"><div class="n">1</div><div class="h">컴파일 · 테스트 · 검사</div><div class="d">ktlint · detekt · 단위 테스트 · ArchUnit</div></div>
+  <div class="arr">→</div>
+  <div class="fnode hi"><div class="n">2 · cyclonedxBom</div><div class="h">BE SBOM</div><div class="d">CycloneDX Gradle 플러그인이 모듈마다 <code>runtimeClasspath</code>(실행할 때 실제로 실리는 라이브러리)를 따라가 모은다. 라이선스 원문까지 넣는다</div></div>
+  <div class="arr">→</div>
+  <div class="fnode hi"><div class="n">3 · cbom</div><div class="h">CBOM</div><div class="d"><code>cli cbom</code> 이 <code>backoffice.crypto.Algorithms</code>(코드에 고정한 알고리즘 목록 한 곳)을 읽어 CycloneDX 1.6 스키마 검사를 지난 것만 쓴다</div></div>
+  <div class="arr">→</div>
+  <div class="fnode"><div class="n">4 · sbomInternal</div><div class="h">사내 전용 표시</div><div class="d"><code>cyclonedxBom</code> 뒤에 붙어, 빌더 모듈(<code>backoffice:*</code>)에 사내 전용 라이선스를 적고 스키마 검사</div></div>
+</div>
+<div class="scroll" style="margin-top:14px"><table class="tb">
+<tr><th>단계</th><th>읽는 것</th><th>도구</th><th>설정 위치</th></tr>
+<tr><td class="k">cyclonedxBom</td><td>각 모듈의 <code>runtimeClasspath</code> — 시험용 라이브러리(test)는 빠진다</td><td><a href="https://github.com/CycloneDX/cyclonedx-gradle-plugin" target="_blank" rel="noopener noreferrer">cyclonedx-gradle-plugin</a></td><td><code>core/build.gradle.kts</code> — <code>includeLicenseText = true</code> · <code>includeConfigs = runtimeClasspath</code></td></tr>
+<tr><td class="k">cbom</td><td><code>core/libs/be/crypto/…/Algorithms.kt</code> 의 목록</td><td><code>cli cbom</code> → cyclonedx-core-java 로 쓰고 json-schema-validator 로 검사. 스키마는 jar 안의 파일을 쓴다 (인터넷에서 받지 않는다)</td><td><code>core/build.gradle.kts</code> 의 <code>cbom</code> 작업</td></tr>
+<tr><td class="k">sbomInternal</td><td>방금 만든 <code>bom.json</code></td><td><code>cli internal</code> — 라이선스가 빈 <code>backoffice</code> 구성요소에 <code>LicenseRef-Backoffice-Internal</code> 을 적는다. 빌더 저장소에서만 필요하다 — 업무 저장소는 배포 POM 의 라이선스를 플러그인이 읽는다</td><td><code>core/build.gradle.kts</code> — <code>cyclonedxBom { finalizedBy(sbomInternal) }</code></td></tr>
+<tr><td class="k">build 연결</td><td colspan="3"><code>tasks.build { dependsOn(tasks.cyclonedxBom, "cbom") }</code> — 업무 저장소는 생성 틀 <code>core/templates/be/build.gradle.kts.ftl</code> 에 같은 연결이 있다</td></tr>
+</table></div>
+
+<h3 id="s2-2">2-2. FE 빌드 — <code>npm run build</code></h3>
+<div class="hflow">
+  <div class="fnode"><div class="n">1 · build</div><div class="h">next build</div><div class="d">화면을 빌드한다</div></div>
+  <div class="arr">→</div>
+  <div class="fnode"><div class="n">2 · postbuild</div><div class="h">npm run sbom</div><div class="d">npm 은 <code>build</code> 가 끝나면 <code>postbuild</code> 를 저절로 실행한다</div></div>
+  <div class="arr">→</div>
+  <div class="fnode hi"><div class="n">3</div><div class="h">FE SBOM</div><div class="d"><a href="https://github.com/CycloneDX/cyclonedx-node-npm" target="_blank" rel="noopener noreferrer">cyclonedx-npm</a> <code>--omit dev</code> 가 설치된 패키지를 읽어 실행 의존성만 쓴다</div></div>
+</div>
+<div class="kbox"><b><code>npm run build</code> 가 실패하면 FE SBOM 도 새로 생기지 않는다.</b> <code>postbuild</code> 는 <code>build</code> 가 성공했을 때만 돈다 — 이전 빌드의 <code>fe.cdx.json</code> 이 남아 있을 수 있으니 파일 시각을 본다.</div>
+
+<h3 id="s2-3">2-3. 오픈소스 고지 목록 — <code>cli oss</code></h3>
+<div class="hflow">
+  <div class="fnode"><div class="n">입력</div><div class="h">BE SBOM + FE SBOM</div><div class="d"><code>BE=…/bom.json FE=…/fe.cdx.json</code></div></div>
+  <div class="arr">→</div>
+  <div class="fnode"><div class="n">cli oss</div><div class="h">합치고 줄인다</div><div class="d">library · framework 만 · 사내 전용은 뺀다 · 같은 이름·버전은 하나로 · 이름 · 버전 · 라이선스 · 원문만</div></div>
+  <div class="arr">→</div>
+  <div class="fnode hi"><div class="n">출력</div><div class="h">public/oss.json</div><div class="d">화면 <code>/oss</code> (<code>@backoffice/fe</code> 의 <code>OssPage</code>) 가 읽는다 — 로그인 없이 볼 수 있다</div></div>
+</div>
+<p style="margin-top:12px">빌드에 묶여 있지 않다. SBOM 을 새로 만든 뒤 이 명령을 따로 실행해야 목록이 바뀐다.</p>
+
+<h3 id="s2-4">2-4. 라이선스 검사 — <code>cli licenses</code></h3>
+<p>같은 두 SBOM 을 읽어 GPL · AGPL 이 고를 수밖에 없는 라이선스로 들어 있으면 실패(종료코드 1)한다. LGPL 과, 다른 라이선스를 고를 수 있는 경우(<code>OR</code>)는 통과다. 사내 전용 모듈은 오픈소스가 아니므로 검사에서 뺀다. 결과는 <b>화면에만 찍고 파일을 남기지 않는다.</b></p>
+</section>
+
+<section class="s" id="s3">
+<div class="eyebrow">§3 결과물 내용</div><h2 class="t">파일 안에 무엇이 들어 있나</h2>
+<div class="rule"></div>
+
+<h3 id="s3-1">3-1. BE SBOM · FE SBOM <button class="btn ghost" data-open="be">BE 결과 보기</button> <button class="btn ghost" data-open="fe">FE 결과 보기</button></h3>
+<div class="scroll"><table class="tb">
+<tr><th>항목</th><th>뜻</th></tr>
+<tr><td class="k">metadata.tools</td><td>이 파일을 만든 도구와 버전</td></tr>
+<tr><td class="k">metadata.timestamp</td><td>만든 시각 (UTC — 한국 시간보다 9시간 이르다)</td></tr>
+<tr><td class="k">components[].group · name · version</td><td>패키지 이름과 버전 — 취약점 공지(CVE)와 맞춰 볼 때 쓰는 값</td></tr>
+<tr><td class="k">components[].purl</td><td>패키지 주소(Package URL) — <code>pkg:maven/그룹/이름@버전</code>. 어느 저장소의 어느 파일인지 하나로 가리킨다</td></tr>
+<tr><td class="k">components[].hashes</td><td>jar 파일의 해시(파일 지문). 같은 버전인데 내용이 바뀐 파일을 가려낸다 — BE 만</td></tr>
+<tr><td class="k">components[].licenses</td><td>라이선스 이름(SPDX id 또는 이름) · 원문 · 여러 라이선스 중 고르는 식(<code>expression</code>)</td></tr>
+<tr><td class="k">dependencies</td><td>누가 누구를 데려왔는지 — 직접 넣지 않은 패키지가 왜 들어왔는지 찾을 때 본다</td></tr>
+</table></div>
+<p class="src">형식 정의: <a href="https://cyclonedx.org/docs/1.6/json/" target="_blank" rel="noopener noreferrer">CycloneDX v1.6 JSON Reference</a> · <a href="https://cyclonedx.org/capabilities/sbom/" target="_blank" rel="noopener noreferrer">CycloneDX SBOM</a></p>
+
+<h3 id="s3-2">3-2. CBOM <button class="btn ghost" data-open="cbom">결과 보기</button></h3>
+<div class="scroll"><table class="tb">
+<tr><th>항목</th><th>뜻</th></tr>
+<tr><td class="k">type: cryptographic-asset</td><td>부품이 라이브러리가 아니라 암호 자산이라는 표시</td></tr>
+<tr><td class="k">algorithmProperties.primitive</td><td>알고리즘 종류 — <code>ae</code>(인증 암호화) · <code>mac</code>(위변조 확인값) · <code>kdf</code>(키·비밀번호 유도) · <code>kem</code>(키 교환) · <code>hash</code>(해시)</td></tr>
+<tr><td class="k">parameterSetIdentifier · mode</td><td>키 길이 등 매개변수와 운영 모드 (예: 256 · gcm)</td></tr>
+<tr><td class="k">cryptoFunctions</td><td>이 프로그램이 그 알고리즘으로 하는 일 (암호화 · 복호화 · 서명값 검증 등)</td></tr>
+<tr><td class="k">description</td><td>어디에 쓰는지 — 개인정보 암호화 · 감사 로그 체인 등</td></tr>
+</table></div>
+<div class="kbox"><b>CBOM 은 <code>Algorithms</code> 목록에 적은 것만 담는다.</b> 라이브러리 안에서 쓰는 암호(예: TLS 통신)는 이 목록에 없으면 나오지 않는다 — 자체 판정 (근거: <code>Boms.kt</code> 의 <code>cbom()</code> 이 <code>Algorithms.all</code> 만 읽는다).</div>
+<p class="src">형식 정의: <a href="https://cyclonedx.org/capabilities/cbom/" target="_blank" rel="noopener noreferrer">CycloneDX CBOM</a></p>
+
+<h3 id="s3-3">3-3. 오픈소스 고지 목록 <button class="btn ghost" data-open="oss">결과 보기</button></h3>
+<div class="scroll"><table class="tb">
+<tr><th>항목</th><th>뜻</th></tr>
+<tr><td class="k">group</td><td><code>BE</code> 또는 <code>FE</code> — 어느 SBOM 에서 왔나</td></tr>
+<tr><td class="k">name · version</td><td>패키지 이름과 버전</td></tr>
+<tr><td class="k">license</td><td>라이선스. 선언이 없으면 <code>확인 필요</code> — 지금 {{unknown}}개</td></tr>
+<tr><td class="k">texts</td><td>라이선스 원문(SBOM 에 base64 로 담긴 것은 글로 풀어 둔다) — 지금 {{texts}}개 패키지에 있다</td></tr>
+</table></div>
+<div class="kbox"><b>빌더가 만든 모듈 {{internal}}개는 이 목록에 없다.</b> SBOM 에는 사내 전용(<code>LicenseRef-Backoffice-Internal</code>)으로 적혀 있고, 오픈소스가 아니므로 고지 목록 · 라이선스 검사에서 뺀다. BE · FE SBOM 결과 보기에서 <code>Internal</code> 로 걸러 볼 수 있다. 기준: <a href="../docs/15.%20%ED%92%88%EC%A7%88%20%EA%B2%80%EC%82%AC.md">docs/15. 품질 검사.md</a> §4-7</div>
+</section>
+
+<section class="s" id="s4">
+<div class="eyebrow">§4 저장 경로</div><h2 class="t">빌더 저장소 · 업무 저장소</h2>
+<div class="rule"></div>
+<div class="scroll"><table class="tb">
+<tr><th>산출물</th><th>빌더 저장소</th><th>업무 저장소</th><th>생기는 때</th></tr>
+<tr><td class="k">BE SBOM</td><td class="path">core/build/reports/cyclonedx/bom.json</td><td class="path">be/build/reports/cyclonedx/bom.json</td><td><code>./gradlew build</code></td></tr>
+<tr><td class="k">CBOM</td><td class="path">core/build/reports/cbom/cbom.json</td><td class="path">be/build/reports/cbom/cbom.json</td><td><code>./gradlew build</code></td></tr>
+<tr><td class="k">FE SBOM</td><td class="path">examples/sample/fe/fe.cdx.json</td><td class="path">fe/fe.cdx.json</td><td><code>npm run build</code></td></tr>
+<tr><td class="k">오픈소스 고지 목록</td><td class="path">examples/sample/fe/public/oss.json</td><td class="path">fe/public/oss.json</td><td><code>cli oss</code></td></tr>
+</table></div>
+<div class="kbox"><b><code>build/</code> 아래 파일은 <code>./gradlew clean</code> 하면 지워지고 배포 jar 에도 들어가지 않는다.</b> 배포물과 함께 보관하려면 배포할 때 따로 옮긴다.</div>
+<p class="src">경로 원본: <a href="../docs/19.%20%EC%82%B0%EC%B6%9C%EB%AC%BC%20%EA%B2%BD%EB%A1%9C.md">docs/19. 산출물 경로.md</a> · 산출물을 왜 만드나: <a href="../docs/15.%20%ED%92%88%EC%A7%88%20%EA%B2%80%EC%82%AC.md">docs/15. 품질 검사.md</a> §4</p>
+</section>
+
+<section class="s" id="s5">
+<div class="eyebrow">§5 재현</div><h2 class="t">다시 만들고 확인하는 명령</h2>
+<div class="rule"></div>
+<div class="scroll"><table class="tb">
+<tr><th>번호</th><th>명령 (저장소 최상위에서)</th><th>나와야 하는 것</th></tr>
+<tr><td class="k">5-1</td><td><code>cd core && ./gradlew build</code></td><td><code>Task :cbom</code> · <code>Task :cyclonedxBom</code> · <code>BUILD SUCCESSFUL</code>. 두 파일이 <a href="#s4">§4</a> 경로에 생긴다</td></tr>
+<tr><td class="k">5-2</td><td><code>cd examples/sample/fe && npm run build</code></td><td><code>&gt; postbuild</code> · <code>&gt; cyclonedx-npm --omit dev --output-file fe.cdx.json</code></td></tr>
+<tr><td class="k">5-3</td><td><code>cd core && cli/build/install/cli/bin/cli oss ../examples/sample/fe/public/oss.json BE=build/reports/cyclonedx/bom.json FE=../examples/sample/fe/fe.cdx.json</code></td><td><code>오픈소스 고지 목록을 썼다 — … (패키지 N개, 사내 전용 M개는 뺐다)</code></td></tr>
+<tr><td class="k">5-4</td><td><code>cd core && cli/build/install/cli/bin/cli licenses BE=build/reports/cyclonedx/bom.json FE=../examples/sample/fe/fe.cdx.json</code></td><td>마지막 줄 <code>라이선스 검사 통과 — 패키지 N개 (사내 전용 M개는 뺐다)</code></td></tr>
+<tr><td class="k">5-5</td><td><code>python3 scripts/report/make-artifact-report.py "reports/20261117 보안 산출물 생성 과정.html"</code></td><td><code>보고서를 썼다 — …</code> — 이 보고서를 위 결과로 다시 만든다</td></tr>
+</table></div>
+<p class="src">5-3 · 5-4 의 <code>cli</code> 는 <code>./gradlew :cli:installDist</code> 로 만든다. 5-1 은 업무 저장소에서도 확인했다 — 빌더로 새로 만든 저장소에서 <code>./gradlew build</code> 뒤 <code>be/build/reports/cyclonedx/bom.json</code> · <code>be/build/reports/cbom/cbom.json</code> 이 생겼다 (2026-11-17).</p>
+</section>
+
+</div>
+
+<dialog class="pop" id="pop" aria-labelledby="popTitle">
+  <div class="hd"><h3 id="popTitle"></h3><button type="button" id="popClose">닫기 (Esc)</button></div>
+  <div class="bd">
+    <dl class="meta" id="popMeta"></dl>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="table" aria-selected="true">목록</button>
+      <button type="button" role="tab" data-tab="raw" aria-selected="false">원본 JSON</button>
+      <input type="search" id="popFilter" placeholder="이름 · 라이선스로 거르기" aria-label="거르기">
+    </div>
+    <div id="popTable"><div class="tbwrap"><table class="tb"><thead id="popHead"></thead><tbody id="popBody"></tbody></table></div><div class="cnt" id="popCnt"></div></div>
+    <div id="popRaw" hidden><p class="dim" id="popRawNote"></p><pre id="popPre"></pre></div>
+  </div>
+</dialog>
+
+<script type="application/json" id="data">/*DATA*/</script>
+<script>
+(function () {
+  var DATA = JSON.parse(document.getElementById('data').textContent);
+  var pop = document.getElementById('pop'), cur = null;
+  function el(tag, text) { var e = document.createElement(tag); if (text != null) e.textContent = text; return e; }
+  function render() {
+    var q = document.getElementById('popFilter').value.trim().toLowerCase();
+    var body = document.getElementById('popBody'); body.textContent = '';
+    var n = 0;
+    cur.rows.forEach(function (r, i) {
+      if (q && r.join(' ').toLowerCase().indexOf(q) < 0) return;
+      var tr = el('tr'); r.forEach(function (c) { tr.appendChild(el('td', c)); });
+      var lv = cur.lv && cur.lv[i]; if (lv) tr.className = 'lv-' + lv;
+      body.appendChild(tr); n++;
+    });
+    document.getElementById('popCnt').textContent = n + ' / ' + cur.rows.length + '개';
+  }
+  function tab(name) {
+    pop.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); });
+    document.getElementById('popTable').hidden = name !== 'table';
+    document.getElementById('popRaw').hidden = name !== 'raw';
+    document.getElementById('popFilter').hidden = name !== 'table';
+  }
+  function open(key) {
+    cur = DATA[key];
+    document.getElementById('popTitle').textContent = cur.title;
+    var meta = document.getElementById('popMeta'); meta.textContent = '';
+    cur.meta.forEach(function (m) { meta.appendChild(el('dt', m[0])); meta.appendChild(el('dd', m[1])); });
+    var head = document.getElementById('popHead'); head.textContent = '';
+    var tr = el('tr'); cur.cols.forEach(function (c) { tr.appendChild(el('th', c)); }); head.appendChild(tr);
+    document.getElementById('popFilter').value = '';
+    document.getElementById('popRawNote').textContent = cur.rawNote;
+    document.getElementById('popPre').textContent = JSON.stringify(cur.raw, null, 2);
+    render(); tab('table');
+    document.documentElement.classList.add('pop-open');
+    pop.showModal();
+  }
+  document.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function () { open(b.dataset.open); }); });
+  pop.querySelectorAll('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { tab(b.dataset.tab); }); });
+  document.getElementById('popFilter').addEventListener('input', render);
+  document.getElementById('popClose').addEventListener('click', function () { pop.close(); });
+  pop.addEventListener('click', function (e) { if (e.target === pop) pop.close(); });
+  // Esc 로 닫는다 — 브라우저 기본 동작(cancel)에 맡기지 않고 직접 닫는다. 어떤 길로 닫혀도 close 에서 스크롤 잠금을 푼다
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && pop.open) { e.preventDefault(); pop.close(); } });
+  pop.addEventListener('close', function () { document.documentElement.classList.remove('pop-open'); });
+})();
+</script>
+</body></html>

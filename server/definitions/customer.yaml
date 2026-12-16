@@ -1,0 +1,30 @@
+# 시험용 업무 정의 — 고객 관리 (docs/14. 빌더 구조.md §6 의 모양)
+scope: all  # 직원이 고객 전체를 다루는 메뉴 (docs/14. 빌더 구조.md §6-10)
+menu:
+  id: customer
+  name: 고객 관리
+  order: 10
+  features:
+    list:     { minRole: user }
+    detail:   { minRole: user }
+    create:   { minRole: owner }
+    update:   { minRole: owner }
+    delete:   { minRole: owner, approval: true }
+    download: { minRole: owner }
+entity:
+  name: Customer
+  table: customer
+  numberPrefix: CUS
+  fields:
+    - { name: name,      label: 이름,       type: string, required: true, maxLength: 50, pii: NAME_KO, list: true }
+    - { name: rrn,       label: 주민등록번호, type: string, pii: RRN, list: true }
+    - { name: phone,     label: 휴대폰,      type: string, pii: PHONE }
+    - { name: grade,     label: 등급,       type: string, maxLength: 10, list: true, search: true }
+    - { name: joinedOn,  label: 가입일,      type: date,   list: true }
+    - { name: vip,       label: VIP,        type: boolean }
+    - { name: limitAmount, label: 한도,     type: decimal }
+# 대시보드 카드 — 목록 권한 · 범위 · 가리기를 그대로 따른다 (docs/14. 빌더 구조.md §6-14)
+dashboard:
+  - { type: count,  label: 전체 고객 }
+  - { type: count,  label: VIP 고객, where: { vip: true } }
+  - { type: recent, label: 최근 등록 고객, size: 5 }

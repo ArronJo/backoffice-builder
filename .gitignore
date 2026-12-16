@@ -1,0 +1,61 @@
+# 저장소 · 백업에서 뺄 것 (CLAUDE.md §2). 1 ~ 5 는 명령으로 다시 만들 수 있다
+# 하위 .gitignore(server/ · server/fe/ · core/libs/fe/)는 그 폴더만 따로 쓸 때를 위해 남긴다 — 이 파일이 모두 덮는다
+
+# 0. 비밀값 — Git 에 넣지 않는다. 다른 PC 로 옮길 때는 반출 규정에 따라 따로 옮긴다 (폴더 700 · 파일 600)
+/keys/
+/data/
+/backups/
+/uploads/
+
+# 1. 빌드 결과 — cd core && ./gradlew build
+build/
+.gradle/
+.kotlin/
+
+# 2. 화면 의존성 · 빌드 · 산출물 — npm install · npm run build (원본 묶음은 vendor/ 에 있다)
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+fe.cdx.json
+test-results/
+playwright-report/
+
+# 3. 실행 중 생기는 것 — 서버 로그
+logs/
+*.log
+
+# 4. archify 재검사 증적 — 그림 원본(candidate.json)과 결과 HTML 은 남긴다
+.archify/**/review-*/
+.archify/**/visual-check/
+
+# 5. 도구 · 운영체제 부산물
+__pycache__/
+*.pyc
+.playwright-mcp/
+.DS_Store
+.idea/
+.vscode/
+
+# 운영 판 — server/bin/release.sh 가 만든다 (docs/25. 배포.md)
+/releases/
+
+# 큰 원본 자료 — 받는 주소 · sha256 은 vendor/00. 목록.md 5번 · 6번. IP 위치 DB 를 다시 넣을 때만 쓴다
+/vendor/dbip-city-lite-*.csv.gz
+
+# 회사 전용 시스템명 · 로고 · 파비콘 · 글꼴 — 각 PC 에만 둔다 (형식: server/conf/branding.env.example, docs/16. 화면.md §1-37)
+/server/conf/branding.env*
+!/server/conf/branding.env.example
+/server/conf/logo.*
+/server/conf/favicon.*
+/server/fe/public/fonts/
+
+# 공개 저장소에 넣지 않는 내부 기록 — 이 PC 에만 둔다 (사용자 결정, 2026-12-16)
+#  진행 기록 · 모의해킹 회차 · 알고 둔 한계 목록, 보안 · 취약점 점검 보고서, 설계 검토 보고서, 그림 작업 파일(이 PC 경로가 든다)
+/CLAUDE.md
+/reports/
+/docs/20. 보고서/
+# 내부 문서 — 회사 법률검토 의견 원문, 내부 의사결정 이력 (사용자 결정, 2026-12-16). 목차(docs/00. 목차.md)에 '내부 문서' 로 표시
+/docs/23. 서비스 비밀번호 변경 안내.md
+/docs/99. 미결 사항.md
+/.archify/

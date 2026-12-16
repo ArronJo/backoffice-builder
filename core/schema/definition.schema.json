@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "업무 정의 파일(YAML)의 규칙 — docs/14. 빌더 구조.md §2 · §6. 값의 타입을 여기서 고정한다 (§2-7). pii 값은 BE 라이브러리의 PiiType 으로 CLI 가 따로 본다 (§5-3-2)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "scope",
+    "menu",
+    "entity"
+  ],
+  "properties": {
+    "attachments": {
+      "$comment": "첨부 파일을 붙인다 — detail · update 가 있어야 한다 (docs/14. 빌더 구조.md §6-11)",
+      "type": "boolean"
+    },
+    "dashboard": {
+      "$comment": "대시보드 카드 — count(조건에 맞는 건수) · recent(최근 줄) 두 종류뿐. list 권한 · scope 를 따른다. SQL 은 적지 않는다 (docs/14. 빌더 구조.md §6-14)",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "label"],
+            "properties": {
+              "type": { "const": "count" },
+              "label": { "$ref": "#/$defs/cardLabel" },
+              "where": {
+                "$comment": "칸 이름: 값 — search 칸 · boolean 칸만, 같은 값 비교 (CLI 가 칸을 따로 본다)",
+                "type": "object",
+                "maxProperties": 5,
+                "additionalProperties": {
+                  "oneOf": [
+                    { "type": "boolean" },
+                    { "type": "string", "minLength": 1, "maxLength": 100, "pattern": "^[^\"$\\\\\\u0000-\\u001f\\u007f]+$" }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "label"],
+            "properties": {
+              "type": { "const": "recent" },
+              "label": { "$ref": "#/$defs/cardLabel" },
+              "size": { "type": "integer", "minimum": 1, "maximum": 10 }
+            }
+          }
+        ]
+      }
+    },
+    "scope": {
+      "$comment": "데이터 범위는 반드시 적는다 — all: 메뉴 권한자 전체, owner: 세션 사번, dept: 세션 부서 코드 (docs/14. 빌더 구조.md §6-10)",
+      "oneOf": [
+        {
+          "const": "all"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "field"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "owner",
+                "dept"
+              ]
+            },
+            "field": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "menu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "order",
+        "features"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,29}$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[^\"$\\\\*\\u0000-\\u001f\\u007f]+$",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        },
+        "features": {
+          "$comment": "기능 이름은 정해진 목록에서만 (§6-3). 적지 않은 기능은 아무도 쓸 수 없다 (§6-4)",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "list": {
+              "$ref": "#/$defs/feature"
+            },
+            "detail": {
+              "$ref": "#/$defs/feature"
+            },
+            "create": {
+              "$ref": "#/$defs/feature"
+            },
+            "update": {
+              "$ref": "#/$defs/feature"
+            },
+            "delete": {
+              "$ref": "#/$defs/feature"
+            },
+            "download": {
+              "$ref": "#/$defs/feature"
+            }
+          }
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "table",
+        "numberPrefix",
+        "fields"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]{1,39}$"
+        },
+        "table": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,39}$",
+          "not": {
+            "pattern": "^bo_"
+          }
+        },
+        "numberPrefix": {
+          "$comment": "업무 번호의 영문 접두어 (docs/02. API 규칙.md §1-5)",
+          "type": "string",
+          "pattern": "^[A-Z]{2,5}$"
+        },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "cardLabel": {
+      "type": "string",
+      "pattern": "^[^\"$\\\\*\\u0000-\\u001f\\u007f]+$",
+      "minLength": 1,
+      "maxLength": 30
+    },
+    "feature": {
+      "$comment": "minRole 은 user · owner · primary-owner 만 — 결재자 · 감사인은 거절한다 (§6-2)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "minRole"
+      ],
+      "properties": {
+        "minRole": {
+          "enum": [
+            "user",
+            "owner",
+            "primary-owner"
+          ]
+        },
+        "approval": {
+          "type": "boolean"
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "label",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]{0,39}$",
+          "not": {
+            "enum": [
+              "id",
+              "number",
+              "createdAt",
+              "createdBy",
+              "updatedAt",
+              "updatedBy",
+              "page",
+              "size",
+              "reason"
+            ]
+          }
+        },
+        "label": {
+          "type": "string",
+          "pattern": "^[^\"$\\\\*\\u0000-\\u001f\\u007f]+$",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "type": {
+          "enum": [
+            "string",
+            "date",
+            "boolean",
+            "decimal",
+            "integer",
+            "richtext"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4000
+        },
+        "pii": {
+          "type": "string",
+          "pattern": "^[A-Z_]+$"
+        },
+        "list": {
+          "type": "boolean"
+        },
+        "search": {
+          "type": "boolean"
+        },
+        "default": {
+          "$comment": "등록 화면의 처음 값 — options 안의 값",
+          "type": "string"
+        },
+        "multiple": {
+          "$comment": "options 를 여러 개 고른다. 쉼표로 이어 저장한다",
+          "type": "boolean"
+        },
+        "options": {
+          "$comment": "고를 수 있는 값 — 서버가 다시 검사한다",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,19}$" },
+              "label": { "type": "string", "minLength": 1, "maxLength": 20 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

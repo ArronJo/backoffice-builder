@@ -1,0 +1,238 @@
+package com.snc.backoffice
+
+import backoffice.crypto.password.PasswordHasher
+import backoffice.server.Browser
+import backoffice.server.TestKeys
+import backoffice.server.account.Accounts
+import backoffice.server.auth.Role
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import javax.imageio.ImageIO
+
+/** 첨부 파일 — 폴더 구조 · 암호문 저장 · 내용 검사 · 권한 · 글 삭제 시 파일 삭제 (docs/21. 파일 저장.md) */
+@SpringBootTest(classes = [Application::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class GeneratedAttachmentTest {
+    companion object {
+        private lateinit var keyDir: Path
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun props(r: DynamicPropertyRegistry) {
+            keyDir = TestKeys.register(r, Files.createTempDirectory("attach-db").resolve("t.db"))
+        }
+
+        const val PW = "Test!2026aa"
+        const val MARK = "PLAINTEXT-MARKER-7f3a"
+    }
+
+    @LocalServerPort var port = 0
+
+    @Autowired lateinit var accounts: Accounts
+
+    @Autowired lateinit var hasher: PasswordHasher
+
+    @Autowired lateinit var jdbc: JdbcClient
+
+    private val uploads get() = keyDir.resolve("uploads")
+
+    private fun who(
+        id: String,
+        role: Role,
+    ) = Browser(port).also {
+        if (accounts.find(id) == null) accounts.insert(id, hasher.hash(PW), role, "E-$id", "직원", "D1", "t", null)
+        assertEquals(200, it.login(id, PW).status)
+    }
+
+    private fun pdf() =
+        (
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 9999 0 R /Title ($MARK) >>\nendobj\n" +
+                "9999 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        ).toByteArray()
+
+    private fun png(): ByteArray {
+        val out = ByteArrayOutputStream()
+        ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", out)
+        return out.toByteArray()
+    }
+
+    private fun docx(vararg extra: Pair<String, String>): ByteArray {
+        val main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+        val types = """<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="$main"/></Types>"""
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            for ((n, v) in listOf("[Content_Types].xml" to types, "word/document.xml" to "<w:document xmlns:w=\"urn:w\"/>") + extra) {
+                z.putNextEntry(ZipEntry(n))
+                z.write(v.toByteArray())
+                z.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun notice(owner: Browser): String {
+        val r = owner.post("/api/board/create", mapOf("title" to "공지", "content" to """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}"""))
+        assertEquals(200, r.status, r.toString())
+        return r.body["number"].asString()
+    }
+
+    @Test
+    fun `저장 — 메뉴 번호 폴더에 암호문으로, 내려받으면 원본, 글을 지우면 파일도 지운다`() {
+        val owner = who("owner101", Role.OWNER)
+        val user = who("user1001", Role.USER)
+        val number = notice(owner)
+
+        assertEquals(403, user.upload("/api/board/attachment/upload", number, "a.pdf", pdf()).status)
+        val saved = owner.upload("/api/board/attachment/upload", number, "홍길동_신분증.pdf", pdf())
+        assertEquals(200, saved.status, saved.toString())
+        val id = saved.body["id"].asString()
+        assertEquals("UNSCANNED", saved.body["scan"].asString())
+
+        val file = uploads.resolve("board/$number/$id.bin")
+        assertTrue(Files.isRegularFile(file), file.toString())
+        // POSIX 권한이 없는 파일 시스템(Windows)에서는 보지 않는다 — 그곳은 폴더의 접근 권한에 맡긴다
+        if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
+            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+        }
+        assertFalse(MARK in String(Files.readAllBytes(file), Charsets.ISO_8859_1))
+        val rawName =
+            jdbc
+                .sql("SELECT name FROM bo_attachment WHERE id = ?")
+                .param(id)
+                .query(ByteArray::class.java)
+                .single()
+        assertFalse("신분증".toByteArray().toString(Charsets.ISO_8859_1) in String(rawName, Charsets.ISO_8859_1))
+
+        assertEquals("홍길동_신분증.pdf", user.post("/api/board/attachment/list", mapOf("number" to number)).body[0]["name"].asString())
+        assertEquals("다운로드 사유를 입력하세요.", user.post("/api/board/attachment/download", mapOf("number" to number, "id" to id)).message())
+        val got = user.postRaw("/api/board/attachment/download", mapOf("number" to number, "id" to id, "reason" to "확인"))
+        assertEquals(200, got.first)
+        assertTrue(MARK in got.second)
+
+        // 다른 메뉴 · 다른 번호로는 같은 파일 ID 를 받지 못한다
+        assertEquals(404, user.post("/api/bo-notice/attachment/download", mapOf("number" to number, "id" to id, "reason" to "확인")).status)
+        val other = notice(owner)
+        assertEquals(404, user.post("/api/board/attachment/download", mapOf("number" to other, "id" to id, "reason" to "확인")).status)
+
+        assertEquals(200, owner.post("/api/board/delete", mapOf("number" to number)).status)
+        assertFalse(Files.exists(file))
+        assertFalse(Files.exists(file.parent))
+        assertEquals(
+            0L,
+            jdbc
+                .sql("SELECT COUNT(*) FROM bo_attachment WHERE number = ?")
+                .param(number)
+                .query(Long::class.java)
+                .single(),
+        )
+    }
+
+    @Test
+    fun `업로드 파일 관리 — owner 이상만, 이름은 가리고 개인정보 보기로만 원문, 내려받기는 사유, 삭제는 사유 · 비밀번호`() {
+        val owner = who("owner102", Role.OWNER)
+        val user = who("user1002", Role.USER)
+        val number = notice(owner)
+        val id = owner.upload("/api/board/attachment/upload", number, "홍길동_신분증.pdf", pdf()).body["id"].asString()
+        val query = """{"menu":"board","page":"1","size":"25"}"""
+
+        val denied = user.postJson("/api/attachments/list", query)
+        assertEquals(403, denied.status, denied.toString())
+        val list = owner.postJson("/api/attachments/list", query)
+        assertEquals(200, list.status, list.toString())
+        val row = list.body["items"].first { it["id"].asString() == id }
+        assertEquals("홍*****증.pdf", row["name"].asString())
+        assertEquals(number, row["number"].asString())
+
+        // 개인정보 보기 — 비밀번호를 다시 확인한 1회 권한으로만 원문
+        val token =
+            owner
+                .post(
+                    "/api/pii/auth",
+                    mapOf("api" to "/api/attachments/list", "query" to query, "sealed" to owner.seal("/api/pii/auth", mapOf("password" to PW))),
+                ).body["token"]
+                .asString()
+        val revealed = owner.postJson("/api/attachments/list", query, mapOf("Pii-Reveal" to token))
+        assertTrue(revealed.body["items"].any { it["name"].asString() == "홍길동_신분증.pdf" }, revealed.toString())
+        assertEquals("PII_REVEAL_EXPIRED", owner.postJson("/api/attachments/list", query, mapOf("Pii-Reveal" to token)).code())
+
+        assertEquals("다운로드 사유를 입력하세요.", owner.post("/api/attachments/download", mapOf("id" to id)).message())
+        val got = owner.postRaw("/api/attachments/download", mapOf("id" to id, "reason" to "점검"))
+        assertEquals(200, got.first)
+        assertTrue(MARK in got.second)
+        // 화면이 조각으로 받으며 진행률을 그리려면 크기를 알아야 한다
+        val sized = owner.post("/api/attachments/download", mapOf("id" to id, "reason" to "크기 확인"))
+        // PDF 는 서버가 다시 저장한 것을 보관한다 — 크기는 올린 파일이 아니라 보관한 평문 크기 (docs/21. 파일 저장.md §4-2-3)
+        val stored =
+            jdbc
+                .sql("SELECT size FROM bo_attachment WHERE id = ?")
+                .param(id)
+                .query(Long::class.java)
+                .single()
+        assertEquals(listOf(stored.toString()), sized.headers["content-length"], sized.headers.toString())
+        assertEquals(403, user.post("/api/attachments/download", mapOf("id" to id, "reason" to "점검")).status)
+
+        val file = uploads.resolve("board/$number/$id.bin")
+        assertEquals(
+            400,
+            owner.post("/api/attachments/delete", mapOf("id" to id, "reason" to "", "sealed" to owner.seal("/api/attachments/delete", mapOf("password" to PW)))).status,
+        )
+        assertEquals(
+            "PASSWORD_MISMATCH",
+            owner
+                .post(
+                    "/api/attachments/delete",
+                    mapOf("id" to id, "reason" to "중복", "sealed" to owner.seal("/api/attachments/delete", mapOf("password" to "Wrong!2026aa"))),
+                ).code(),
+        )
+        assertTrue(Files.exists(file))
+        assertEquals(
+            200,
+            owner.post("/api/attachments/delete", mapOf("id" to id, "reason" to "중복", "sealed" to owner.seal("/api/attachments/delete", mapOf("password" to PW)))).status,
+        )
+        assertFalse(Files.exists(file))
+        assertEquals(0, owner.post("/api/board/attachment/list", mapOf("number" to number)).body.size())
+    }
+
+    @Test
+    fun `내용 검사 — 위장 · 매크로 · 외부 연결 · 큰 파일은 거절하고 디스크에 남기지 않는다`() {
+        val owner = who("owner102", Role.OWNER)
+        val number = notice(owner)
+        val api = "/api/board/attachment/upload"
+        val before = jdbc.sql("SELECT COUNT(*) FROM bo_attachment").query(Long::class.java).single()
+
+        assertEquals(400, owner.upload(api, number, "a.exe", pdf()).status)
+        assertEquals(400, owner.upload(api, number, "fake.png", pdf()).status)
+        assertEquals(400, owner.upload(api, number, "macro.docx", docx("word/vbaProject.bin" to "x")).status)
+        val external = """<Relationships xmlns="urn:r"><Relationship Id="r1" Type="t" Target="http://example.invalid/" TargetMode="External"/></Relationships>"""
+        assertEquals(400, owner.upload(api, number, "link.docx", docx("word/_rels/document.xml.rels" to external)).status)
+        assertEquals(413, owner.upload(api, number, "big.pdf", pdf() + ByteArray(31 * 1024 * 1024)).status)
+        assertEquals(404, owner.upload(api, "BRD-U000101-N999999", "a.pdf", pdf()).status)
+        assertEquals(before, jdbc.sql("SELECT COUNT(*) FROM bo_attachment").query(Long::class.java).single())
+        assertFalse(Files.exists(uploads.resolve("board/$number")))
+
+        assertEquals(200, owner.upload(api, number, "ok.docx", docx()).status)
+        // 이미지 뒤에 숨긴 데이터는 다시 인코딩하면서 사라진다
+        val image = owner.upload(api, number, "a.png", png() + MARK.toByteArray())
+        assertEquals(200, image.status, image.toString())
+        val got = owner.postRaw("/api/board/attachment/download", mapOf("number" to number, "id" to image.body["id"].asString(), "reason" to "확인"))
+        assertFalse(MARK in got.second)
+
+        val del = owner.post("/api/board/attachment/delete", mapOf("number" to number, "id" to image.body["id"].asString()))
+        assertEquals(200, del.status)
+        assertFalse(Files.exists(uploads.resolve("board/$number/${image.body["id"].asString()}.bin")))
+    }
+}

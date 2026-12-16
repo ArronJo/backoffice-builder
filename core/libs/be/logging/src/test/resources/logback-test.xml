@@ -1,0 +1,19 @@
+<configuration>
+  <conversionRule conversionWord="msg" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="m" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="message" class="backoffice.logging.MaskingMessageConverter" />
+  <conversionRule conversionWord="ex" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="exception" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="throwable" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="xEx" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="xException" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="xThrowable" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <conversionRule conversionWord="rEx" class="backoffice.logging.MaskingThrowableConverters$RootCauseFirst" />
+  <conversionRule conversionWord="rootException" class="backoffice.logging.MaskingThrowableConverters$RootCauseFirst" />
+  <conversionRule conversionWord="wex" class="backoffice.logging.MaskingThrowableConverters$Plain" />
+  <conversionRule conversionWord="wEx" class="backoffice.logging.MaskingThrowableConverters$Extended" />
+  <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%-5level %logger{0} - %msg%n%xEx</pattern></encoder>
+  </appender>
+  <root level="INFO"><appender-ref ref="STDOUT" /></root>
+</configuration>

@@ -1,0 +1,50 @@
+{
+  "name": "${pkg?replace(".", "-")}-fe",
+  "private": true,
+  "description": "업무 화면 — 공통 라이브러리 · noble 은 사내 npm 의 고정 버전 (docs/14. 빌더 구조.md §5-2-4)",
+  "scripts": {
+    "dev": "next dev",
+    "prebuild": "cd ../be && ./gradlew -q checkSvg",
+    "build": "next build",
+    "postbuild": "npm run sbom",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 src && prettier --check \"src/**/*.{ts,tsx}\" && tsc --noEmit",
+    "a11y": "playwright test",
+    "sbom": "cyclonedx-npm --omit dev --output-file fe.cdx.json"
+  },
+  "dependencies": {
+    "@backoffice/fe": "${builderVersion}",
+    "@tiptap/extension-link": "3.35.0",
+    "@tiptap/extension-table": "3.35.0",
+    "@tiptap/extension-text-align": "3.35.0",
+    "@tiptap/pm": "3.35.0",
+    "@tiptap/react": "3.35.0",
+    "@tiptap/starter-kit": "3.35.0",
+    "@fluentui/react-icons": "2.0.346",
+    "@noble/post-quantum": "0.7.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "next": "16.4.6",
+    "pretendard": "1.3.9",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.1",
+    "tailwindcss": "4.3.5"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@cyclonedx/cyclonedx-npm": "7.0.1",
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.65.1",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.1",
+    "eslint": "9.39.5",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-security": "4.2.1",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.73.0"
+  }
+}

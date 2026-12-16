@@ -1,0 +1,42 @@
+# detekt 규칙 — 빌더 · 업무 프로젝트 공통 (docs/15. 품질 검사.md §2-1 · §5-1). 기본 규칙에서 바꾼 것만 적고 이유를 붙인다
+build:
+  maxIssues: 0
+style:
+  MaxLineLength:
+    # .editorconfig 의 max_line_length 와 같다
+    maxLineLength: 180
+  MagicNumber:
+    # 마스킹 자리 · 바이트 길이처럼 규정 표 · 표준의 숫자를 그대로 쓰는 코드가 많다 — 이름을 붙이면 표와 대조하기 어렵다
+    active: false
+  ReturnCount:
+    max: 5
+  ThrowsCount:
+    # 입력 · 키 파일 검사는 실패 이유마다 다른 예외를 던진다 (docs/10. 암호화/08. 키 사용.md §1-8)
+    max: 8
+  FunctionOnlyReturningConstant:
+    excludes: ['**/test/**']
+  LoopWithTooManyJumpStatements:
+    maxJumpCount: 2
+complexity:
+  CyclomaticComplexMethod:
+    # 요청 입구 · 권한 판정은 문서의 판정 순서를 한 곳에 차례로 적는다 (docs/11. 문서화.md §2-1)
+    threshold: 30
+    ignoreSimpleWhenEntries: true
+  ComplexCondition:
+    threshold: 5
+  NestedBlockDepth:
+    threshold: 6
+  TooManyFunctions:
+    # 표 하나를 다루는 저장소 · 메뉴 하나의 API 를 한 클래스에 모은다
+    thresholdInClasses: 25
+    thresholdInObjects: 25
+    thresholdInFiles: 25
+  LongParameterList:
+    constructorThreshold: 30
+    functionThreshold: 10
+  LongMethod:
+    threshold: 120
+performance:
+  SpreadOperator:
+    # Spring 의 runApplication(*args) · JPA Criteria 의 and(*predicates) 관례
+    active: false
