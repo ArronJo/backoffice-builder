@@ -15,6 +15,7 @@ import backoffice.server.db.args
 import backoffice.server.system.SystemSettings
 import backoffice.server.web.ApiException
 import backoffice.server.web.BackofficeApi
+import backoffice.server.web.PiiAlso
 import backoffice.server.web.RequestContext
 import backoffice.server.web.Sealed
 import jakarta.servlet.http.HttpServletRequest
@@ -44,6 +45,7 @@ class SignupController(
      * 가입 요청 본문 — ID 만 그대로, 사번 · 이름 · 부서 코드 · 요청 사유는 봉투([sealed], ML-KEM-768 + AES-256-GCM)에 넣어 보낸다 (docs/06. 사용자 관리.md §5-8).
      * ID 를 봉투 밖에 두는 것은 로그인과 같다 — 같은 요청 거절(docs/02. API 규칙.md §4-4)이 봉투를 비교에서 빼므로, 봉투만 있으면 같은 IP 의 다른 요청이 같은 요청으로 보인다.
      */
+    @PiiAlso(SignupRequest::class)
     data class SignupBody(
         val loginId: String = "",
         val sealed: Sealed? = null,

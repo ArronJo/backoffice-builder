@@ -49,6 +49,8 @@ object RawAudit {
     ) {
         val plain = type.isPrimitive || type.isEnum || type.name.startsWith("java.") || type.name.startsWith("kotlin.")
         if (depth > MAX_DEPTH || plain) return
+        // 봉투로 받는 본문은 봉투 안 칸을 알려 준다 — 옛 형식 · 직접 만든 요청이 그 칸을 봉투 밖에 실어 와도 가린다
+        type.getAnnotation(PiiAlso::class.java)?.types?.forEach { collect(it.java, out, depth + 1) }
         for (f in type.declaredFields) {
             f.getAnnotation(Pii::class.java)?.let { out[f.name] = it.value }
             collect(f.type, out, depth + 1)
@@ -100,3 +102,14 @@ object RawAudit {
         }
     }
 }
+
+/**
+ * 받는 본문 클래스에 붙인다 — 봉투 안에 든 칸의 모양을 [types] 로 알려 준다.
+ * 처리기에 닿기 전에 거절된 요청은 받은 본문을 그대로 기록하는데(`RawAudit.of`), 가릴 칸은 받는 클래스의 `@Pii` 로만 정한다.
+ * 봉투로 받는 클래스에는 그 칸이 없으므로, 같은 이름의 칸을 봉투 밖에 실어 온 요청의 값이 평문으로 남는다 (2026-12-17 검수).
+ */
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class PiiAlso(
+    vararg val types: kotlin.reflect.KClass<*>,
+)
