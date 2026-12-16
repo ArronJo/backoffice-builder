@@ -124,9 +124,14 @@ do_deploy() {
   [ "$prev" = "$id" ] && say "이미 지금 판입니다 — $id. 다시 띄웁니다"
 
   say "1/3 DB 백업 (배포 직전)"
-  backup=$(java --enable-native-access=ALL-UNNAMED -cp "$REL_DIR/$id/be/lib/*" backoffice.server.cli.CreateBackup "$ROOT/data/backoffice.db" "$ROOT/keys/db-backup-aes-1.key" "$ROOT/backups") ||
-    err "DB 백업에 실패해 배포하지 않았습니다" "키 파일($ROOT/keys/db-backup-aes-1.key)과 DB($ROOT/data/backoffice.db)가 있는지 확인한 뒤 $0 deploy $id"
-  say "백업 — $backup"
+  # 처음 배포는 DB 가 아직 없다 — 백업할 것이 없으므로 건너뛰고, 서버가 기동하며 DB 를 만든다
+  if [ ! -e "$ROOT/data/backoffice.db" ] && [ -z "$prev" ]; then
+    say "DB 가 아직 없어 백업을 건너뜁니다 (처음 배포)"
+  else
+    backup=$(java --enable-native-access=ALL-UNNAMED -cp "$REL_DIR/$id/be/lib/*" backoffice.server.cli.CreateBackup "$ROOT/data/backoffice.db" "$ROOT/keys/db-backup-aes-1.key" "$ROOT/backups") ||
+      err "DB 백업에 실패해 배포하지 않았습니다" "키 파일($ROOT/keys/db-backup-aes-1.key)과 DB($ROOT/data/backoffice.db)가 있는지 확인한 뒤 $0 deploy $id"
+    say "백업 — $backup"
+  fi
 
   say "2/3 바꿔 띄우기"
   switch_to "$id"
