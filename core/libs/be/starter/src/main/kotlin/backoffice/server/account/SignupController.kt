@@ -4,6 +4,7 @@ import backoffice.crypto.Randoms
 import backoffice.crypto.password.PasswordHasher
 import backoffice.pii.Pii
 import backoffice.pii.PiiType
+import backoffice.server.auth.AuthController
 import backoffice.server.auth.Envelopes
 import backoffice.server.auth.MinRole
 import backoffice.server.auth.PasswordConfirm
@@ -108,12 +109,15 @@ class SignupController(
         val ctx = RequestContext.of(req)
         // "누가" 는 접속 IP — 요청한 ID 의 주인임은 아직 모른다 (docs/09. 감사 로그/02. 레코드.md §1-2-1)
         ctx.actor = ctx.clientIp
+        // 형식이 틀린 ID 는 기록에 `<ID 형식 아님>` 으로 남긴다 — ID 칸에 비밀번호를 친 실수가 지울 수 없는 기록에 남지 않게 (로그인 · 최초 등록과 같다, 레코드 §1-2-2)
+        val shownId = if (PasswordRule.idViolation(sent.loginId) != null) AuthController.NOT_AN_ID else sent.loginId
+        ctx.requestBody = sent.copy(loginId = shownId)
         // 시스템 설정에서 꺼 두면 받지 않는다 — 로그인 화면에도 버튼이 보이지 않는다 (docs/16. 화면.md §1-38)
         if (!settings.on(SystemSettings.Switch.SIGNUP)) throw ApiException(403, "SIGNUP_CLOSED", "지금은 회원 가입을 받지 않습니다. 관리자에게 문의하세요.", "DENIED")
         val v = envelopes.open(sent.sealed, PATH)
         val body = SignupRequest(sent.loginId, v["employeeNo"].orEmpty(), v["name"].orEmpty(), v["deptCode"].orEmpty(), v["reason"].orEmpty())
         // 감사 기록에는 봉투(<비밀번호>) 대신 연 내용을 남긴다 — 이름은 @Pii 로 가려진다
-        ctx.requestBody = body
+        ctx.requestBody = body.copy(loginId = shownId)
         PasswordRule.newIdViolation(body.loginId)?.let { throw ApiException.invalid(it) }
         val employeeNo = body.employeeNo.trim()
         val name = body.name.trim()
