@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 양자내성 공개키 쌍(ML-KEM-1024 · ML-DSA-65)을 만들어 파일에 쓰거나 표준출력으로 내보낸다.
+# 양자내성 공개키 쌍(ML-KEM-1024 · ML-DSA-87)을 만들어 파일에 쓰거나 표준출력으로 내보낸다.
 #
 # 사용법: gen-keypair.sh <kem|dsa> [출력 경로 접두어]
 #   예) gen-keypair.sh dsa keys/sign        → keys/sign.key (서명 키) · keys/sign.pub (검증 키)
@@ -16,7 +16,7 @@
 # 쓸 openssl 은 환경변수 OPENSSL 로 정한다 — FIPS provider 를 설치한 빌드여야 한다 (00. README.md §1).
 #
 # 파일 형식 (docs/10. 암호화/06. 키 발급.md §3)
-#   Algorithm: ML-DSA-65              ← 메타데이터. BEGIN 줄 앞에 둔다 (RFC 7468 §2 가 허용)
+#   Algorithm: ML-DSA-87              ← 메타데이터. BEGIN 줄 앞에 둔다 (RFC 7468 §2 가 허용)
 #   ...
 #   -----BEGIN PRIVATE KEY-----       ← 표준 PEM 그대로
 set -euo pipefail
@@ -46,7 +46,7 @@ case "$type" in
     pub_type=encapsulation
     ;;
   dsa)
-    alg=ML-DSA-65
+    alg=ML-DSA-87
     std="FIPS 204"
     purpose_id=digital-signature
     purpose="전자서명"

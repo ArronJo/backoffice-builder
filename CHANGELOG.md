@@ -14,6 +14,7 @@
 
 ### 2026-12-17
 
+- 변경: 전자서명 키를 **ML-DSA-65 → ML-DSA-87** 로 올렸다 — 키 교환 ML-KEM-1024 와 같은 보안 등급 5 (사용자 결정). `scripts/keys/gen-keypair.sh dsa` · 문서. 서버 코드는 전자서명을 쓰지 않아 영향받는 키 · 데이터가 없다. FIPS provider 로 만들어 서명 · 검증 통과(서명 4627바이트 · 공개 키 2592바이트).
 - 문서: `docs/10. 암호화/09. 양자내성 기준 출처.md` §1-7 ~ 1-9 — ML-DSA 의 크기별 보안 등급 · 키 · 서명 바이트(FIPS 204 · IR 8547, JDK 로 재어 같음), NIST 의 크기 기본 권고가 없다는 사실, FIPS 모듈의 ML-KEM · ML-DSA 승인 범위.
 - 변경: 키 파일 이름에 알고리즘과 길이를 넣는다 — `용도-알고리즘-길이[-kid번호].key` (`docs/10. 암호화/08. 키 사용.md` §1-9). `personal-data-aes-256-kid1.key` · `db-backup-aes-256-kid1.key` · `upload-file-aes-256-kid1.key` · `audit-log-hmac-sha256.key` · `password-pepper-hmac-sha256.key` · `service-api-hmac-sha256.key` · `login-kem-1024.key` · `.pub`. 서버 설정 · 기본값 · 템플릿 · 배포 스크립트 · 시험 · 문서를 함께 바꿨다. **이미 배포한 곳은 `keys/` 의 파일 이름을 위처럼 바꿔야 기동한다** — 키 내용은 그대로다. 이 판 전으로 되돌릴 때는 옛 이름으로 돌려놓는다 (`docs/10. 암호화/05. 공개키 암호.md` §4-5).
 - 문서: `README.md` §6-1 키 표에 키 길이 칸을 더하고, 빠져 있던 선택 키 `service-api-hmac.key` 줄을 넣었다. 길이는 스크립트 값과 만든 키로 쟀다.
