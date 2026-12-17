@@ -43,19 +43,130 @@ class AttachmentInspector {
         ImageIO.setUseCache(false)
     }
 
+    /** [allowed] 는 시스템 설정에서 켠 형식 (§4-8) — 목록 밖 · 꺼진 형식은 거절한다 */
     fun inspect(
         name: String,
         raw: ByteArray,
+        allowed: Set<UploadType> = UploadType.entries.filterTo(LinkedHashSet()) { it.defaultOn },
     ): Checked {
         val ext = name.substringAfterLast('.', "").lowercase()
-        val detected = tika.detect(raw)
-        return when (ext) {
-            "jpg", "jpeg" -> image(raw, detected, JPEG, "jpeg")
-            "png" -> image(raw, detected, PNG, "png")
-            "pdf" -> pdf(raw, detected)
-            in OFFICE -> office(ext, raw, detected)
-            else -> throw ApiException.invalid("올릴 수 없는 파일 형식입니다. JPEG · PNG · PDF · xlsx · docx · pptx 만 올릴 수 있습니다.")
+        val type = UploadType.ofExt(ext)?.takeIf { it in allowed } ?: throw notAllowed(allowed)
+        val detected = tika.detect(raw).substringBefore(';').trim()
+        return when (type) {
+            UploadType.JPEG -> image(raw, detected, JPEG, "jpeg")
+            UploadType.PNG -> image(raw, detected, PNG, "png")
+            UploadType.PDF -> pdf(raw, detected)
+            UploadType.XLSX, UploadType.DOCX, UploadType.PPTX -> office(type.key, raw, detected)
+            UploadType.GIF -> picture(raw, detected, type, "gif")
+            UploadType.BMP -> picture(raw, detected, type, "bmp")
+            UploadType.HWP -> hwp(raw, detected)
+            UploadType.HWPX -> hwpx(raw, detected)
+            UploadType.ZIP -> archive(raw, detected, type, ArchiveScan::zip)
+            UploadType.TAR -> archive(raw, detected, type, ArchiveScan::tar)
+            UploadType.SEVEN_Z -> archive(raw, detected, type, ArchiveScan::sevenZ)
+            else -> if (type.check == UploadType.Check.TEXT) text(raw, detected, type) else typed(raw, detected, type)
         }
+    }
+
+    /** 형식만 확인 — 내용 판별 결과가 그 형식이어야 한다 (§4-8) */
+    private fun typed(
+        raw: ByteArray,
+        detected: String,
+        type: UploadType,
+    ): Checked {
+        if (detected !in type.detected) throw mismatch()
+        return Checked(raw, type.mime)
+    }
+
+    /** 글자 파일 — 판별 결과가 text/ 이고 0 바이트가 없다. 내려받기만 한다 (§4-8) */
+    private fun text(
+        raw: ByteArray,
+        detected: String,
+        type: UploadType,
+    ): Checked {
+        if (!detected.startsWith("text/") || raw.any { it == ZERO }) throw ApiException.invalid("글자 파일이 아닙니다.")
+        return Checked(raw, type.mime)
+    }
+
+    /** GIF · BMP — 그림으로 열리는지(머리글의 크기 상한 포함) 확인하고 원본을 둔다. 화면에 펼치지 않고 내려받기만 한다 (§4-8) */
+    private fun picture(
+        raw: ByteArray,
+        detected: String,
+        type: UploadType,
+        format: String,
+    ): Checked {
+        if (detected !in type.detected) throw mismatch()
+        if (!imageSlot.tryAcquire()) throw AttachmentLimits.busy()
+        try {
+            decode(raw, format)
+        } catch (_: IOException) {
+            throw ApiException.invalid("이미지를 읽을 수 없습니다.")
+        } catch (_: IndexOutOfBoundsException) {
+            throw ApiException.invalid("이미지를 읽을 수 없습니다.")
+        } finally {
+            imageSlot.release()
+        }
+        return Checked(raw, type.mime)
+    }
+
+    /** 한글(HWP 5) — OLE 문서이고 `FileHeader` 의 서명 글자가 있어야 한다. 안의 스크립트는 보지 못한다 (§4-8) */
+    private fun hwp(
+        raw: ByteArray,
+        detected: String,
+    ): Checked {
+        if (detected !in UploadType.HWP.detected || indexOf(raw, HWP_SIGNATURE) < 0) throw mismatch()
+        return Checked(raw, UploadType.HWP.mime)
+    }
+
+    /** 한글(HWPX) — 빈틈 없는 zip 이고 첫 항목 `mimetype` 의 값이 `application/hwp+zip` 이어야 한다 (§4-8) */
+    private fun hwpx(
+        raw: ByteArray,
+        detected: String,
+    ): Checked {
+        if (detected !in UploadType.HWPX.detected) throw mismatch()
+        val ok =
+            try {
+                val first = ZipLayout.entries(raw, AttachmentLimits.MAX_OFFICE_ENTRIES)?.firstOrNull()
+                first?.name == "mimetype" && ZipLayout.open(raw, first).use { String(it.readNBytes(HWPX_MIME.length + 1), Charsets.US_ASCII) } == HWPX_MIME
+            } catch (_: IOException) {
+                false
+            } catch (_: IndexOutOfBoundsException) {
+                false
+            }
+        if (!ok) throw mismatch()
+        return Checked(raw, UploadType.HWPX.mime)
+    }
+
+    /** 압축 — 형식을 확인하고 안의 이름 목록을 검사한다 (§4-9) */
+    private fun archive(
+        raw: ByteArray,
+        detected: String,
+        type: UploadType,
+        scan: (ByteArray) -> Unit,
+    ): Checked {
+        if (detected !in type.detected) throw mismatch()
+        scan(raw)
+        return Checked(raw, type.mime)
+    }
+
+    private fun notAllowed(allowed: Set<UploadType>) =
+        ApiException.invalid(
+            if (allowed.isEmpty()) {
+                "지금은 파일을 올릴 수 없습니다. 올릴 수 있는 형식이 없습니다."
+            } else {
+                "올릴 수 없는 파일 형식입니다. ${allowed.flatMap { it.exts }.joinToString(" · ")} 만 올릴 수 있습니다."
+            },
+        )
+
+    private fun indexOf(
+        raw: ByteArray,
+        needle: ByteArray,
+    ): Int {
+        outer@ for (i in 0..raw.size - needle.size) {
+            for (j in needle.indices) if (raw[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
     }
 
     private fun pdf(
@@ -524,6 +635,9 @@ class AttachmentInspector {
         const val JPEG = "image/jpeg"
         const val PNG = "image/png"
         const val PDF = "application/pdf"
+        const val ZERO: Byte = 0
+        const val HWPX_MIME = "application/hwp+zip"
+        val HWP_SIGNATURE = "HWP Document File".toByteArray(Charsets.US_ASCII)
         const val CONTENT_TYPES = "[content_types].xml"
         const val JPEG_QUALITY = 0.92f
         const val BUFFER_BYTES = 8192

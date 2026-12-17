@@ -35,6 +35,20 @@ const KINDS = new Map([
   ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Excel'],
   ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'Word'],
   ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'PowerPoint'],
+  // 2026-12-17 더한 형식 — 서버 UploadType 의 저장 형식 값 (docs/21. 파일 저장.md §4-8)
+  ['image/gif', 'GIF'],
+  ['image/bmp', 'BMP'],
+  ['application/x-hwp', '한글'],
+  ['application/hwp+zip', '한글 (HWPX)'],
+  ['text/plain', '텍스트'],
+  ['text/csv', 'CSV'],
+  ['application/postscript', '일러스트레이터'],
+  ['message/rfc822', '메일'],
+  ['application/zip', 'ZIP'],
+  ['application/x-tar', 'TAR'],
+  ['application/x-7z-compressed', '7z'],
+  ['application/vnd.rar', 'RAR'],
+  ['audio/ogg', 'OGG'],
 ]);
 
 export function AttachmentsPage() {

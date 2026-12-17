@@ -29,6 +29,8 @@ dependencies {
     implementation(libs.yauaa)
     implementation(libs.tika.core)
     implementation(libs.pdfbox)
+    implementation(libs.commons.compress)
+    runtimeOnly(libs.xz)
 
     testFixturesApi(testFixtures(project(":libs:be:crypto")))
     testFixturesApi(libs.spring.boot.starter.test)

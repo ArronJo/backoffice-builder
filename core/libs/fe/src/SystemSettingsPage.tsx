@@ -1,6 +1,6 @@
 'use client';
 // 설정 > 시스템 설정 — 켜고 끄는 시스템 기능 · IP 차단. primary-owner 만 (docs/16. 화면.md §1-38 · docs/01. 접근 통제.md §1-9 · §1-10)
-// 바꾸면 감사 로그 SYSTEM_SETTING_CHANGE · IP_POLICY_ADD · IP_POLICY_DELETE
+// 바꾸면 감사 로그 SYSTEM_SETTING_CHANGE · IP_POLICY_ADD · IP_POLICY_DELETE. 업로드 파일 형식 켜기 · 끄기도 SYSTEM_SETTING_CHANGE (docs/21. 파일 저장.md §4-8)
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Code, Combobox, FilterBar, Muted, Sub } from './adminParts';
 import { messageOf, post } from './api';
@@ -30,7 +30,27 @@ import {
 type Item = { name: string; enabled: boolean; defaultEnabled: boolean; updatedBy: string; updatedAt: string };
 /** 계정 정책 한 값 — 서버 AccountPolicy.Item. 범위(min · max)는 안내용, 판정은 서버가 한다 */
 type PolicyItem = { name: string; value: number; defaultValue: number; min: number; max: number; updatedBy: string; updatedAt: string };
-type View = { items: Item[]; geoReady: boolean; myIp: string; myCountry: string | null; accountPolicy: { items: PolicyItem[]; dormantLockHour: number } };
+/** 첨부 형식 한 줄 — 서버 UploadType. check: CONTENT · PICTURE · TEXT · LIST · TYPE */
+type UploadTypeItem = {
+  key: string;
+  exts: string[];
+  group: string;
+  label: string;
+  check: string;
+  checkLabel: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  updatedBy: string;
+  updatedAt: string;
+};
+type View = {
+  items: Item[];
+  geoReady: boolean;
+  myIp: string;
+  myCountry: string | null;
+  accountPolicy: { items: PolicyItem[]; dormantLockHour: number };
+  uploadTypes: UploadTypeItem[];
+};
 type Rule = {
   id: number | string;
   kind: 'BLOCK' | 'ALLOW';
@@ -216,6 +236,7 @@ export function SystemSettingsPage() {
         </section>
       )}
       {view && <IpBlock view={view} version={version} setNotice={setNotice} onToggle={setAsking} />}
+      {view && <UploadTypesSection view={view} setView={setView} setNotice={setNotice} />}
       <ConfirmDialog
         open={asking !== null}
         title={ask?.title ?? ''}
@@ -644,5 +665,112 @@ function AllowForm({ onAdd }: { onAdd: (body: Record<string, string>, done: stri
         허용 IP 에 더하기
       </Button>
     </FilterBar>
+  );
+}
+
+/** 검사 수준 꼬리표 — 형식만 확인하는 것은 경고색으로 눈에 띄게 */
+const CHECK_TONE = new Map<string, 'positive' | 'neutral' | 'warning'>([
+  ['CONTENT', 'positive'],
+  ['LIST', 'neutral'],
+  ['PICTURE', 'neutral'],
+  ['TEXT', 'neutral'],
+  ['TYPE', 'warning'],
+]);
+
+/**
+ * 업로드 파일 형식 — 시스템이 판별할 수 있는 형식만 목록에 있고, 형식마다 켜고 끈다 (docs/21. 파일 저장.md §4-8).
+ * 목록에 없는 형식(실행 파일 등)은 더할 수 없다. 판정은 업로드 때 서버가 한다
+ */
+function UploadTypesSection({ view, setView, setNotice }: { view: View; setView: (v: View) => void; setNotice: (n: NoticeValue) => void }) {
+  const [asking, setAsking] = useState<(UploadTypeItem & { next: boolean }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const groups = [...new Set(view.uploadTypes.map((t) => t.group))];
+  const extsOf = (t: UploadTypeItem) => t.exts.map((e) => `.${e}`).join(' · ');
+
+  const save = async () => {
+    if (!asking) return;
+    setBusy(true);
+    try {
+      setView(await post<View>('/api/system-settings/upload-type', { name: asking.key, enabled: asking.next }));
+      setNotice({ intent: 'success', text: `${asking.label}(${extsOf(asking)}) 올리기를 ${asking.next ? '켰습니다' : '껐습니다'}.` });
+    } catch (e) {
+      setNotice({ intent: 'error', text: messageOf(e) });
+    } finally {
+      setBusy(false);
+      setAsking(null);
+    }
+  };
+
+  return (
+    <section className={SECTION} aria-labelledby="upload-types">
+      <SectionTitle id="upload-types" large>
+        업로드 파일 형식
+      </SectionTitle>
+      <Muted>
+        첨부로 올릴 수 있는 형식입니다. 켜신 형식만 올릴 수 있고, 모든 서버에 10초 안에 반영됩니다. 확장자와 파일 내용이 맞지 않으면 형식을 켜도 거절합니다. 실행 파일은 목록에 없어
+        켤 수 없습니다. 이미 올린 파일은 형식을 꺼도 그대로 남습니다.
+      </Muted>
+      <ul className="flex flex-col gap-1 text-caption text-graphite">
+        <li>내용 검사 — 파일을 열어 매크로 · 스크립트 같은 실행 내용을 막거나 그림을 다시 만듭니다.</li>
+        <li>안의 목록 검사 — 압축 안의 파일 이름을 읽어 실행 파일 · 다른 압축 파일 · 암호가 있으면 거절합니다. 이름을 바꾼 실행 파일은 막지 못합니다.</li>
+        <li>그림으로 열리는지 확인 · 글자 파일인지 확인 — 그 형식이 맞는지만 봅니다.</li>
+        <li>형식만 확인 — 파일 안의 악성 내용은 검사하지 못합니다. 필요할 때만 켜세요.</li>
+      </ul>
+      <TableWrap>
+        <Table aria-label="업로드 파일 형식" className="table-fixed">
+          <thead>
+            <tr>
+              <Th className="w-32">켜기 · 끄기</Th>
+              <Th className="w-28">종류</Th>
+              <Th className="w-auto">형식</Th>
+              <Th className="w-52">검사</Th>
+              <Th className="w-56">마지막으로 바꾼 사람 · 시각</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.flatMap((g) =>
+              view.uploadTypes
+                .filter((t) => t.group === g)
+                .map((t, i) => (
+                  <tr key={t.key}>
+                    <Td className="py-3 align-top">
+                      <Switch inline checked={t.enabled} onCheckedChange={(on) => setAsking({ ...t, next: on })} label={switchLabel(`${t.label} ${extsOf(t)}`, t.enabled)} />
+                    </Td>
+                    <Td className="py-3 align-top text-graphite">{i === 0 ? g : ''}</Td>
+                    <Td wrap className="py-3 align-top">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold">{t.label}</span>
+                        <Code>{extsOf(t)}</Code>
+                        <DefaultBadge on={t.defaultEnabled} />
+                      </div>
+                    </Td>
+                    <Td className="py-3 align-top">
+                      <Tag tone={CHECK_TONE.get(t.check) ?? 'neutral'}>{t.checkLabel}</Tag>
+                    </Td>
+                    <Td className="py-3 align-top">
+                      <div>{t.updatedBy}</div>
+                      <Sub>{t.updatedAt ? formatTime(t.updatedAt) : '처음 값'}</Sub>
+                    </Td>
+                  </tr>
+                )),
+            )}
+          </tbody>
+        </Table>
+      </TableWrap>
+      <ConfirmDialog
+        open={asking !== null}
+        title={asking ? `${asking.label} 올리기 ${asking.next ? '켜기' : '끄기'}` : ''}
+        confirmText={asking?.next ? '켜기' : '끄기'}
+        busy={busy}
+        danger={asking?.next === true && asking.check === 'TYPE'}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => void save()}
+      >
+        {asking &&
+          (asking.next
+            ? `${extsOf(asking)} 파일을 올릴 수 있게 합니까? 검사: ${asking.checkLabel}.${asking.check === 'TYPE' ? ' 이 형식은 파일 안의 악성 내용을 검사하지 못합니다.' : ''}`
+            : `${extsOf(asking)} 파일을 더 올릴 수 없게 합니까? 이미 올린 파일은 그대로 남습니다.`)}
+      </ConfirmDialog>
+    </section>
   );
 }

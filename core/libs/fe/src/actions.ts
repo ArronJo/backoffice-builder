@@ -69,10 +69,15 @@ const CODES = new Map<string, ActionHelp>([
   ['/api/signup/requests', H('가입 요청 조회', '결재 화면에서 가입 요청 목록을 본 기록입니다.')],
   [
     'SYSTEM_SETTING_CHANGE',
-    H('시스템 설정 변경', 'primary-owner 가 설정 > 시스템 설정에서 기능을 켜거나 끈 기록입니다. 요청 칸에 설정 이름(signup · foreign-block) · 바꾼 값 · 바꾸기 전 값이 있습니다.'),
+    H(
+      '시스템 설정 변경',
+      'primary-owner 가 설정 > 시스템 설정에서 기능 · 업로드 파일 형식을 켜거나 끈 기록입니다. 요청 칸에 설정 이름(signup · ip-block · foreign-block · account-policy · upload-type:<확장자>) · 바꾼 값 · 바꾸기 전 값이 있습니다.',
+    ),
   ],
   ['/api/attachments/list', H('업로드 파일 목록 조회', '설정 > 업로드 파일 관리 화면을 연 기록입니다. 개인정보 보기로 파일 이름 원문을 본 때는 노출 항목별 건수가 함께 남습니다.')],
   ['/api/system-settings', H('시스템 설정 조회', '설정 > 시스템 설정 화면을 연 기록입니다.')],
+  ['/api/attachment-types', H('업로드 형식 조회', '첨부를 올리는 화면이 지금 올릴 수 있는 파일 형식을 읽은 기록입니다.')],
+  ['/api/system-settings/upload-type', H('업로드 파일 형식 변경', '설정 > 시스템 설정에서 업로드 파일 형식을 켜거나 끈 요청입니다.')],
   [
     'IP_POLICY_ADD',
     H(

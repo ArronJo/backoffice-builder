@@ -18,6 +18,10 @@ freemarker = "2.3.35"
 tika = "4.2.0"
 # PDF 능동 내용 검사 — 문서 구조를 읽어 PdfScan 과 함께 검사한다 (docs/21. 파일 저장.md §4-2-1, 사용자 결정 2026-12-15)
 pdfbox = "3.0.8"
+# 압축 첨부(zip · tar · 7z)의 안 목록 검사 — docs/21. 파일 저장.md §4-9 (사용자 결정, 2026-12-17)
+commons-compress = "1.28.0"
+# 7z 의 목록 부분이 LZMA 로 눌려 있어 Commons Compress 가 읽을 때 쓴다 (0BSD)
+xz = "1.13"
 ktlint = "1.8.0"
 archunit = "1.5.1"
 cyclonedx-gradle = "3.6.1"
@@ -28,6 +32,8 @@ detekt = "1.23.8"
 [libraries]
 tika-core = { module = "org.apache.tika:tika-core", version.ref = "tika" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 jackson2-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson2" }
 jackson3-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson3" }

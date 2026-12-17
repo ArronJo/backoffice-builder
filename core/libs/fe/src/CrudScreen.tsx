@@ -90,6 +90,7 @@ const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
 const MODAL_HEADER_PX = 0;
 /** 내용 팝업 폭 — 보통 화면의 60%, 넓어도 80%, 좁은 화면에서는 720px(또는 화면 폭)보다 줄지 않는다 (docs/16. 화면.md §1-32) */
 const WIDE = 'clamp(min(720px, 95vw), 60vw, 80vw)';
+/** 서버에서 형식 목록을 읽기 전 · 읽지 못했을 때의 파일 고르기 칸 값 — 판정은 서버가 한다 (docs/21. 파일 저장.md §4-8) */
 const UPLOAD_ACCEPT = '.jpg,.jpeg,.png,.pdf,.xlsx,.docx,.pptx';
 /** 이 길이 이상의 글 칸은 여러 줄로 입력한다 */
 const LONG_TEXT = 500;
@@ -704,6 +705,13 @@ export function AttachmentPanel({ base, number, canEdit, onError }: { base: stri
     void load();
   }, [load]);
 
+  // 지금 올릴 수 있는 형식 — 시스템 설정에서 켠 것 (docs/21. 파일 저장.md §4-8)
+  const [types, setTypes] = useState<{ accept: string; exts: string[] } | null>(null);
+  useEffect(() => {
+    if (!canEdit) return;
+    post<{ accept: string; exts: string[] }>('/api/attachment-types', {}).then(setTypes, () => setTypes(null));
+  }, [canEdit]);
+
   const upload = async (files: File[]) => {
     setBusy(true);
     setNotice(null);
@@ -751,7 +759,7 @@ export function AttachmentPanel({ base, number, canEdit, onError }: { base: stri
           <span className="rounded-full bg-field px-2 text-micro font-medium text-graphite tabular-nums">{rows.length}</span>
         </span>
         {canEdit && (
-          <FilePickButton size="sm" multiple accept={UPLOAD_ACCEPT} onFiles={(files) => void upload(files)} loading={busy}>
+          <FilePickButton size="sm" multiple accept={types?.accept ?? UPLOAD_ACCEPT} onFiles={(files) => void upload(files)} loading={busy}>
             {busy ? '처리 중' : '파일 올리기'}
           </FilePickButton>
         )}
@@ -801,7 +809,8 @@ export function AttachmentPanel({ base, number, canEdit, onError }: { base: stri
       {canEdit && (
         <p className="flex items-center gap-1 text-micro text-graphite">
           <Info16Regular aria-hidden="true" className="size-3.5 shrink-0" />
-          JPEG · PNG · PDF · xlsx · docx · pptx, 파일당 30MB · 글 하나에 20개 · 모두 합쳐 200MB 까지 올릴 수 있습니다.
+          {types ? (types.exts.length > 0 ? types.exts.join(' · ') : '지금은 올릴 수 있는 형식이 없습니다') : 'JPEG · PNG · PDF · xlsx · docx · pptx'}, 파일당 30MB · 글 하나에 20개
+          · 모두 합쳐 200MB 까지 올릴 수 있습니다.
         </p>
       )}
       {canEdit && (

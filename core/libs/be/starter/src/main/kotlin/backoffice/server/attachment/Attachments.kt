@@ -107,6 +107,7 @@ class Attachments(
     private val jdbc: JdbcClient,
     private val upload: UploadCipher,
     private val inspector: AttachmentInspector,
+    private val types: UploadTypeSettings,
     private val scanner: ObjectProvider<FileScanner>,
     props: BackofficeProperties,
 ) {
@@ -134,7 +135,7 @@ class Attachments(
         val name = cleanName(file.originalFilename)
         checkItemLimits(menu, number, file.size)
         return slot(uploads) {
-            val checked = inspector.inspect(name, file.bytes)
+            val checked = inspector.inspect(name, file.bytes, types.enabled())
             val scan = scan(checked.bytes)
             val id = Randoms.bytes(ID_BYTES).toHexString()
             val (stored, fileKey) = crypto.seal(id, checked.bytes)

@@ -2,6 +2,8 @@ package backoffice.server.system
 
 import backoffice.server.account.AccountBatches
 import backoffice.server.account.AccountPolicy
+import backoffice.server.attachment.UploadType
+import backoffice.server.attachment.UploadTypeSettings
 import backoffice.server.auth.MinRole
 import backoffice.server.web.ApiException
 import backoffice.server.web.BackofficeApi
@@ -17,6 +19,7 @@ class SystemSettingsController(
     private val settings: SystemSettings,
     private val foreign: LocationBlock,
     private val policy: AccountPolicy,
+    private val uploadTypes: UploadTypeSettings,
 ) {
     data class Item(
         val name: String,
@@ -49,6 +52,21 @@ class SystemSettingsController(
         val values: Map<String, String> = emptyMap(),
     )
 
+    /** 첨부 형식 한 줄 (docs/21. 파일 저장.md §4-8) */
+    data class UploadTypeItem(
+        val key: String,
+        val exts: List<String>,
+        val group: String,
+        val label: String,
+        /** 검사 수준 — CONTENT · PICTURE · TEXT · LIST · TYPE */
+        val check: String,
+        val checkLabel: String,
+        val enabled: Boolean,
+        val defaultEnabled: Boolean,
+        val updatedBy: String,
+        val updatedAt: String,
+    )
+
     data class View(
         val items: List<Item>,
         /** 해외 IP 차단을 켤 수 있나 — IP 위치 DB 가 있어야 한다 */
@@ -57,6 +75,7 @@ class SystemSettingsController(
         /** 지금 접속한 IP 의 나라 — 모르면 null */
         val myCountry: String?,
         val accountPolicy: PolicyView,
+        val uploadTypes: List<UploadTypeItem>,
     )
 
     data class Change(
@@ -74,6 +93,9 @@ class SystemSettingsController(
             ctx.clientIp,
             foreign.country(ctx.clientIp),
             PolicyView(policy.all().map { (i, v) -> PolicyItem(i.key, v.value, i.defaultValue, i.min, i.max, v.updatedBy, v.updatedAt) }),
+            uploadTypes.all().entries.sortedBy { it.key.group.ordinal }.map { (t, v) ->
+                UploadTypeItem(t.key, t.exts, t.group.label, t.label, t.check.name, t.check.label, v.enabled, t.defaultOn, v.updatedBy, v.updatedAt)
+            },
         )
     }
 
@@ -124,6 +146,20 @@ class SystemSettingsController(
             }
         }
         settings.set(s, body.enabled, ctx.actor)
+        return view(req)
+    }
+
+    /** 첨부 형식 켜기 · 끄기 — 목록([UploadType]) 밖의 형식은 더할 수 없다 (docs/21. 파일 저장.md §4-8) */
+    @BackofficeApi(minRole = [MinRole.PRIMARY_OWNER], action = ACTION_CHANGE)
+    @PostMapping("/api/system-settings/upload-type")
+    fun saveUploadType(
+        @RequestBody body: Change,
+        req: HttpServletRequest,
+    ): View {
+        val ctx = RequestContext.of(req)
+        val t = UploadType.ofKey(body.name) ?: throw ApiException.invalid("없는 형식입니다.")
+        ctx.requestBody = linkedMapOf("name" to UploadTypeSettings.PREFIX + t.key, "enabled" to body.enabled.toString(), "before" to uploadTypes.on(t).toString())
+        uploadTypes.set(t, body.enabled, ctx.actor)
         return view(req)
     }
 

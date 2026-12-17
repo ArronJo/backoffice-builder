@@ -135,6 +135,10 @@
 
 본문 없음 → `{product, version, builtAt, components}`. `product` · `version` · `builtAt`(ISO 시각)은 빌드가 쓴 `META-INF/build-info.properties` 에서 읽고, 없으면 null(화면은 "확인 불가"). `components` 는 **owner 이상만** `[{label, value}]`, 그 밖의 등급은 null — 서버가 뺀다. 값을 읽지 못한 칸은 `확인 불가`. 규칙: docs/16 §1-24.
 
+## 8-3. 올릴 수 있는 첨부 형식 — `/api/attachment-types` (로그인한 USER 이상)
+
+본문 없음 → `{accept, exts}` — 지금 켠 형식만. `accept` 는 파일 고르기 칸 값(`.jpg,.jpeg,.png,…`), `exts` 는 확장자 목록(점 없음). 켠 형식이 없으면 `exts: []`. 화면의 목록은 안내용이고 판정은 업로드 때 서버가 다시 한다. 규칙: docs/21 §4-8.
+
 ## 9. 오픈소스 고지 — `/oss.json` (public)
 
 `[{group, name, version, license, texts: [원문...]}]` — `cli oss` 가 만든다. `group` 은 `BE` · `FE` 구분이다. 로그인하지 않아도 본다 (docs/15 §4-5).
@@ -158,6 +162,13 @@
 | `/api/ip-block/delete` | primary-owner | `{entry}` | `{message}` · 404 없는 항목 |
 
 막힌 IP 의 모든 API 는 `403 IP_BLOCKED` — `api.ts` 가 받으면 `/blocked` 로 간다.
+
+## 10-2. 시스템 설정 — 업로드 파일 형식 (primary-owner 만) — docs/21 §4-8
+
+| API | 본문 | 응답 |
+|---|---|---|
+| `/api/system-settings` | | 시스템 설정 전체. 그 안의 `uploadTypes: [{key, exts, group, label, check, checkLabel, enabled, defaultEnabled, updatedBy, updatedAt}]` — `check` 는 `CONTENT` · `PICTURE` · `TEXT` · `LIST` · `TYPE`, `updatedAt` 이 빈 글자면 처음 값 |
+| `/api/system-settings/upload-type` | `{name, enabled}` — `name` 은 `key`(첫 확장자) | `/api/system-settings` 와 같다 · 400 "없는 형식입니다." (목록 밖). 감사 `SYSTEM_SETTING_CHANGE`(docs/09. 감사 로그/02. 레코드.md §2-44) |
 
 ## 11. 화면 IP 확인 — `GET /ip-check` (API 아님)
 
