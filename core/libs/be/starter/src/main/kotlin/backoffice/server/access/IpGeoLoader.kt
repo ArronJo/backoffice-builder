@@ -111,7 +111,7 @@ class IpGeoLoader(
         val u = upload?.takeIf { it.id == id } ?: throw ApiException.notFound("진행 중인 업로드가 아닙니다. 처음부터 다시 올리세요.")
         if (mode != NEW && mode != UPDATE) throw ApiException.invalid("넣는 방식은 새로 만들기 · UPDATE 중 하나입니다.")
         if (u.received != u.total || Files.size(u.file) != u.total) throw ApiException.invalid("파일을 다 받지 못했습니다. 처음부터 다시 올리세요.")
-        val sha = sha256(u.file)
+        val sha = sha384(u.file)
         upload = null
         state.set(Status("LOADING", u.name, mode, u.by, u.total, u.total, 0, null, state.get().startedAt, null))
         Thread
@@ -165,7 +165,7 @@ class IpGeoLoader(
                 c.createStatement().use { st -> INDEXES.forEach(st::execute) }
                 c.createStatement().use { it.execute("CREATE TABLE IF NOT EXISTS ip_geo_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)") }
                 c.prepareStatement("INSERT OR REPLACE INTO ip_geo_meta VALUES (?, ?)").use { ps ->
-                    mapOf("source" to u.name, "sha256" to sha, "mode" to mode, "rows_in_file" to n.toString(), "imported_at" to now(), "imported_by" to u.by).forEach { (k, v) ->
+                    mapOf("source" to u.name, "sha384" to sha, "mode" to mode, "rows_in_file" to n.toString(), "imported_at" to now(), "imported_by" to u.by).forEach { (k, v) ->
                         ps.setString(1, k)
                         ps.setString(2, v)
                         ps.addBatch()
@@ -337,8 +337,9 @@ class IpGeoLoader(
         return out
     }
 
-    private fun sha256(file: Path): String {
-        val md = MessageDigest.getInstance("SHA-256")
+    /** 원본 파일의 SHA-384 (CNSA 2.0, 2026-12-17 — 전: SHA-256) */
+    private fun sha384(file: Path): String {
+        val md = MessageDigest.getInstance(backoffice.crypto.CryptoAlgorithm.SHA_384.jca)
         Files.newInputStream(file).use { i ->
             val buf = ByteArray(BUF)
             while (true) {

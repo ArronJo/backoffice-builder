@@ -1,13 +1,14 @@
 package backoffice.crypto.password
 
 import backoffice.crypto.CryptoAlgorithm
-import backoffice.crypto.HmacSha256
+import backoffice.crypto.Hmac
 import backoffice.crypto.KeyFiles
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder
 import java.util.Base64
 
 /**
- * 비밀번호 저장 — Argon2id( base64( HMAC-SHA256(페퍼, UTF-8 비밀번호) ) ) (docs/10. 암호화/04. 비밀번호 해시.md §4-1).
+ * 비밀번호 저장 — Argon2id( base64( HMAC-SHA384(페퍼, UTF-8 비밀번호) ) ) (docs/10. 암호화/04. 비밀번호 해시.md §4-1).
+ * [legacyPeppers] 는 2026-12-17 전의 HMAC-SHA256 페퍼 — 그 kid 로 만든 저장값을 확인할 때만 쓰고, 로그인에 성공하면 활성 페퍼로 다시 해시한다 (CNSA 2.0).
  * Argon2id 와 저장 문자열은 spring-security-crypto 의 Argon2PasswordEncoder 가 만든다 — 설정값은 직접 넣는다 (§4-4):
  * 메모리 19 MiB · 반복 2 · 병렬 1 (§1-2), 솔트 16바이트 (§3-2), 해시 32바이트.
  *
@@ -17,17 +18,26 @@ import java.util.Base64
 class PasswordHasher(
     peppers: List<KeyFiles.SecretKeyFile>,
     val activeKid: Int,
+    legacyPeppers: List<KeyFiles.SecretKeyFile> = emptyList(),
 ) {
-    private val macs: Map<Int, HmacSha256> =
-        peppers.associate { f -> (f.kid ?: throw KeyFiles.KeyFileException("페퍼 키의 kid 를 정하지 못했다: ${f.path}")) to HmacSha256(f) }
+    private val all = peppers.map { it to CryptoAlgorithm.HMAC_SHA384 } + legacyPeppers.map { it to CryptoAlgorithm.HMAC_SHA256 }
+    private val macs: Map<Int, Hmac> =
+        all.associate { (f, alg) -> (f.kid ?: throw KeyFiles.KeyFileException("페퍼 키의 kid 를 정하지 못했다: ${f.path}")) to Hmac(f, alg) }
     private val encoder = Argon2PasswordEncoder(SALT_BYTES, HASH_BYTES, PARALLELISM, MEMORY_KIB, ITERATIONS)
 
     init {
         if (peppers.isEmpty()) throw KeyFiles.KeyFileException("페퍼 키 파일이 없다")
-        if (macs.size != peppers.size) {
-            throw KeyFiles.KeyFileException("같은 kid 의 페퍼 키가 둘 이상이다: ${peppers.groupBy { it.kid }.filterValues { it.size > 1 }.mapValues { e -> e.value.map { it.path } }}")
+        if (macs.size != all.size) {
+            throw KeyFiles.KeyFileException(
+                "같은 kid 의 페퍼 키가 둘 이상이다: ${all.map { it.first }.groupBy { it.kid }.filterValues { it.size > 1 }.mapValues { e ->
+                    e.value.map { it.path }
+                }}",
+            )
         }
         if (activeKid !in macs) throw KeyFiles.KeyFileException("pepper-active-kid $activeKid 의 페퍼 키 파일이 없다 — 읽은 kid: ${kids()}")
+        if (macs.getValue(activeKid).algorithm != CryptoAlgorithm.HMAC_SHA384) {
+            throw KeyFiles.KeyFileException("pepper-active-kid $activeKid 는 옛 HMAC-SHA256 페퍼다 — 새 해시는 HMAC-SHA384 페퍼로만 만든다 (pepper 에 두고 pepper-legacy 에서 뺀다)")
+        }
     }
 
     /** 확인 결과 — [UNKNOWN_PEPPER] 는 저장값의 페퍼 kid 가 설정에 없어 맞는지 알 수 없는 경우 (§4-3-2) */
@@ -72,7 +82,8 @@ class PasswordHasher(
 
     /** 기동 로그 한 줄 (§4-6) */
     fun describe(): String =
-        "Argon2id m=${MEMORY_KIB}KiB t=$ITERATIONS p=$PARALLELISM salt=${SALT_BYTES}B hash=${HASH_BYTES}B pepper=HMAC-SHA256 kid=${kids()} active-kid=$activeKid (${libraries()})"
+        "Argon2id m=${MEMORY_KIB}KiB t=$ITERATIONS p=$PARALLELISM salt=${SALT_BYTES}B hash=${HASH_BYTES}B " +
+            "pepper=${macs.entries.sortedBy { it.key }.joinToString(" · ") { "kid ${it.key} ${it.value.algorithm.algorithmName}" }} active-kid=$activeKid (${libraries()})"
 
     companion object {
         /** 접두어가 없는 저장값의 페퍼 kid (§4-7) */

@@ -51,9 +51,15 @@ data class BackofficeProperties(
     /** 키 파일 경로 (docs/10. 암호화/08. 키 사용.md §1-8) */
     data class Keys(
         val aes: Aes = Aes(),
-        val hmac: String = "keys/audit-log-hmac-sha256.key",
-        val pepper: List<String> = listOf("keys/password-pepper-hmac-sha256.key"),
+        /** 감사 로그 체인 키 — HMAC-SHA384 · 384비트 (CNSA 2.0, 2026-12-17) */
+        val hmac: String = "keys/audit-log-hmac-sha384.key",
+        /** 2026-12-17 전의 체인 줄을 확인할 옛 HMAC-SHA256 키 — 그 전 줄이 없으면 비워 둔다 */
+        val hmacLegacy: String? = null,
+        /** 페퍼 — HMAC-SHA384 · 384비트. 새 해시는 [pepperActiveKid] 로 만든다 */
+        val pepper: List<String> = listOf("keys/password-pepper-hmac-sha384.key"),
         val pepperActiveKid: Int = 1,
+        /** 2026-12-17 전의 HMAC-SHA256 페퍼 — 확인만. 그 kid 의 계정이 모두 로그인 · 초기화되면 뺀다 */
+        val pepperLegacy: List<String> = emptyList(),
         val kem: String = "keys/login-kem-1024.key",
         val kemPublic: String = "keys/login-kem-1024.pub",
         val backup: String = "keys/db-backup-aes-256-kid1.key",
@@ -61,7 +67,7 @@ data class BackofficeProperties(
         /** 바꾸기 전의 업로드 키 — 풀기 전용. 배치가 파일 키 · 이름을 [upload] 로 다시 감싼 뒤 뺀다 (docs/21. 파일 저장.md §3-7) */
         val uploadPrevious: List<String> = emptyList(),
         /** 서비스 서버 간 API 키 — 없으면 서비스 서버 서명 API 를 거절하고 기동은 한다 ([backoffice.server.service.ServiceAuth]) */
-        val serviceApi: String = "keys/service-api-hmac-sha256.key",
+        val serviceApi: String = "keys/service-api-hmac-sha384.key",
     ) {
         data class Aes(
             val files: List<String> = listOf("keys/personal-data-aes-256-kid1.key"),

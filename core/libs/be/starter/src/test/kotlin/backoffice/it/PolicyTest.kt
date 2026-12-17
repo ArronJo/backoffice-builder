@@ -87,7 +87,7 @@ class PolicyTest {
     private fun hasherOf(
         file: Path,
         kid: Int,
-    ) = PasswordHasher(listOf(KeyFiles.readSecret(file, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID)), kid)
+    ) = PasswordHasher(listOf(KeyFiles.readSecret(file, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID, bytes = 48)), kid)
 
     private fun hashOf(id: String) =
         jdbc
@@ -102,7 +102,7 @@ class PolicyTest {
         next: String,
     ) = b.post("/api/password/change", mapOf("sealed" to b.seal("/api/password/change", mapOf("current" to current, "next" to next, "confirm" to next))))
 
-    private fun knownCode(code: String) = jdbc.sql("UPDATE bo_registration_code SET code_hash = ? WHERE id = 1").param(Digests.sha256(code.toByteArray())).update()
+    private fun knownCode(code: String) = jdbc.sql("UPDATE bo_registration_code SET code_hash = ? WHERE id = 1").param(Digests.sha384(code.toByteArray())).update()
 
     private fun po() = Browser(port).also { assertEquals(200, it.login("chief01", PO_PW).status) }
 
@@ -725,7 +725,7 @@ class PolicyTest {
     @Test
     @Order(59)
     fun `페퍼 kid — 접두어 없는 옛 값으로 로그인하면 활성 페퍼로 다시 해시된다`() {
-        val legacy = hasherOf(keyDir.resolve("password-pepper-hmac-sha256.key"), 1).hash(USER_PW).removePrefix("{p1}")
+        val legacy = hasherOf(keyDir.resolve("password-pepper-hmac-sha384.key"), 1).hash(USER_PW).removePrefix("{p1}")
         accounts.insert("pep00001", legacy, Role.USER, "E-pep1", "김연화", "D1", "t", null)
         assertEquals(1, PasswordHasher.pepperKid(hashOf("pep00001")))
         assertEquals(200, Browser(port).login("pep00001", USER_PW).status)
@@ -741,7 +741,7 @@ class PolicyTest {
     @Order(60)
     fun `페퍼 kid — 설정에 없는 kid 의 계정은 비밀번호 틀림과 같은 응답으로 거절, 다른 계정은 정상, 초기화하면 복구된다`() {
         val dir3 = Files.createTempDirectory("bo-pep3")
-        val gone = hasherOf(TestKeyFiles.secret(dir3, "password-pepper-hmac-sha256-kid3.key", KeyFiles.Purpose.PASSWORD_PEPPER, 3), 3).hash(USER_PW)
+        val gone = hasherOf(TestKeyFiles.secret(dir3, "password-pepper-hmac-sha384-kid3.key", KeyFiles.Purpose.PASSWORD_PEPPER, 3), 3).hash(USER_PW)
         accounts.insert("pep00003", gone, Role.USER, "E-pep3", "김연화", "D1", "t", null)
 
         val right = Browser(port).login("pep00003", USER_PW)
@@ -778,7 +778,7 @@ class PolicyTest {
     @Test
     @Order(61)
     fun `페퍼 kid — 예전 페퍼로 만든 이력도 재사용 검사에 걸린다`() {
-        val old = hasherOf(keyDir.resolve("password-pepper-hmac-sha256.key"), 1).hash("Older!2026ab")
+        val old = hasherOf(keyDir.resolve("password-pepper-hmac-sha384.key"), 1).hash("Older!2026ab")
         jdbc.sql("UPDATE bo_account SET previous_hash_1 = ? WHERE login_id = 'pep00001'").param(old).update()
         val b = Browser(port).also { assertEquals(200, it.login("pep00001", USER_PW).status) }
         assertEquals("최근에 쓴 비밀번호는 다시 쓸 수 없습니다.", changePw(b, USER_PW, "Older!2026ab").message())

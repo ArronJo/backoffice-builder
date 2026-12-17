@@ -98,7 +98,7 @@ class AuthInterceptor(
                 jdbc
                     .sql(
                         "DELETE FROM bo_pii_reveal WHERE token = ? AND session_hash = ? AND api = ? AND query_hash = ? AND expires_at > ${DbTime.NOW}",
-                    ).params(Digests.sha256(raw), s.idHash, ctx.path, Digests.sha256(ctx.rawBody))
+                    ).params(Digests.sha384(raw), s.idHash, ctx.path, Digests.sha384(ctx.rawBody))
                     .update()
             if (used != 1) throw revealExpired()
             ctx.reveal = true

@@ -32,11 +32,12 @@ class AttachmentRekey(
         runCatching { run() }.onFailure { log.error("첨부 파일 키 정리 실패: {}", it.javaClass.simpleName) }
     }
 
-    /** @return 한 일의 건수 — `converted`(파일 키 방식으로 바꾼 파일) · `file_key` · `name`(다시 감싼 칸) */
+    /** @return 한 일의 건수 — `converted`(파일 키 방식으로 바꾼 파일) · `sha384`(SHA-384 를 채운 줄, 2026-12-17) · `file_key` · `name`(다시 감싼 칸) */
     @Synchronized
     fun run(): Map<String, Int> {
         val counts = linkedMapOf<String, Int>()
         attachments.convertLegacy().takeIf { it > 0 }?.let { counts["converted"] = it }
+        attachments.fillSha384().takeIf { it > 0 }?.let { counts["sha384"] = it }
         counts += attachments.rewrap()
         if (counts.isNotEmpty()) {
             log.info("첨부 파일 키 정리 — {}", counts)

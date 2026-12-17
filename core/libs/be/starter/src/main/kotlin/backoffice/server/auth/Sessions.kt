@@ -26,7 +26,7 @@ data class SessionInfo(
 }
 
 /**
- * 서버 세션 — 번호(32바이트 난수, base64url 43자)의 SHA-256 을 DB 에 둔다 (docs/03. 로그인.md §6-1 · §6-12 · §6-13).
+ * 서버 세션 — 번호(32바이트 난수, base64url 43자)의 SHA-384 를 DB 에 둔다 (2026-12-17 — 전: SHA-256. 배포할 때 옛 세션은 모두 끊긴다) (docs/03. 로그인.md §6-1 · §6-12 · §6-13).
  * 30분 유휴 · 로그인부터 6시간 최대, 연장은 둘 중 먼저 오는 쪽까지 (§6-4 · §6-16 · §6-17). 계정 하나에 세션 하나 (§6-19).
  * 끊긴 세션은 `bo_session_end` 에 사유를 남겨 다음 요청에서 안내한다 (§6-20 · §6-29).
  */
@@ -36,7 +36,7 @@ class Sessions(
 ) {
     enum class EndReason { OTHER_LOGIN, IDLE, ABSOLUTE, LOCKED, DELETED, ROLE_CHANGED, PASSWORD_RESET, AD_DISABLED, ADMIN, LOGOUT }
 
-    fun hash(token: String): ByteArray? = Randoms.decodeToken(token)?.let(Digests::sha256)
+    fun hash(token: String): ByteArray? = Randoms.decodeToken(token)?.let(Digests::sha384)
 
     /** 쿠키의 번호로 세션을 찾는다 — 읽기만 한다 */
     fun resolve(token: String?): RequestContext.SessionState {
@@ -119,7 +119,7 @@ class Sessions(
                 "INSERT INTO bo_session (id_hash, login_id, kind, role, employee_no, dept_code, dept_name, name_enc, created_at, last_used_at, " +
                     "expires_at, absolute_at, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${DbTime.NOW}, ${DbTime.NOW}, " +
                     "${DbTime.plusSeconds(IDLE_SECONDS)}, ${DbTime.plusSeconds(ABSOLUTE_SECONDS)}, ?)",
-            ).args(Digests.sha256(raw), loginId, kind, role.name, employeeNo, deptCode, deptName, nameEnc, ip)
+            ).args(Digests.sha384(raw), loginId, kind, role.name, employeeNo, deptCode, deptName, nameEnc, ip)
             .update()
         return token to (old != null)
     }
@@ -147,7 +147,7 @@ class Sessions(
     /** 본인 비밀번호 변경 — 끊지 않고 번호만 새로 준다 (§6-27) */
     fun rotate(idHash: ByteArray): String {
         val (token, raw) = Randoms.token()
-        jdbc.sql("UPDATE bo_session SET id_hash = ? WHERE id_hash = ?").params(Digests.sha256(raw), idHash).update()
+        jdbc.sql("UPDATE bo_session SET id_hash = ? WHERE id_hash = ?").params(Digests.sha384(raw), idHash).update()
         return token
     }
 

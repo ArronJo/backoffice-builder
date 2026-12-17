@@ -80,7 +80,7 @@ class DeviceInfo(
         )
     }
 
-    /** 넣은 기록(원본 파일 · SHA-256 · 방식 · 줄 수 · 시각) — scripts/data/import-ip-geo.py 가 남긴다. DB 가 없으면 null */
+    /** 넣은 기록(원본 파일 · SHA-384 — 2026-12-17 전 기록은 SHA-256 · 방식 · 줄 수 · 시각) — scripts/data/import-ip-geo.py 가 남긴다. DB 가 없으면 null */
     fun geoMeta(): Map<String, String>? =
         runCatching {
             open().use { c ->

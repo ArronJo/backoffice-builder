@@ -26,7 +26,7 @@ object KeyFiles {
         KEY_EXCHANGE("key-exchange"),
         UPLOAD_FILE("upload-file-encryption"),
 
-        /** 서비스 서버 간 API 서명 (HMAC-SHA256) · 회원번호 조회값 — 개인정보 유출 공지 (시행령 제39조 · 법 제34조) */
+        /** 서비스 서버 간 API 서명 (HMAC-SHA384) · 회원번호 조회값 — 개인정보 유출 공지 (시행령 제39조 · 법 제34조) */
         SERVICE_API("service-api"),
     }
 
@@ -54,16 +54,17 @@ object KeyFiles {
         purpose: Purpose,
         needsKid: Boolean,
         defaultKid: Int? = null,
+        bytes: Int = SECRET_KEY_BYTES,
     ): SecretKeyFile {
         checkFile(path)
         val node = runCatching { json.readTree(Files.readString(path)) }.getOrElse { throw KeyFileException("키 파일이 JWK 가 아니다: $path") }
         if (node.path("kty").asString() != "oct") throw KeyFileException("키 파일의 kty 가 oct 가 아니다: $path")
         val actual = node.path("purpose").asString()
         if (actual != purpose.value) throw KeyFileException("키 파일의 purpose 가 ${purpose.value} 가 아니다 ($actual): $path")
-        val bytes =
+        val key =
             runCatching { Base64.getUrlDecoder().decode(node.path("k").asString()) }
                 .getOrElse { throw KeyFileException("키 값(k)이 base64url 이 아니다: $path") }
-        if (bytes.size != SECRET_KEY_BYTES) throw KeyFileException("키 길이가 256비트가 아니다 (${bytes.size * 8}비트): $path")
+        if (key.size != bytes) throw KeyFileException("키 길이가 ${bytes * 8}비트가 아니다 (${key.size * 8}비트): $path")
         val kidNode = node.path("kid")
         val kid =
             if (needsKid || (defaultKid != null && !kidNode.isMissingNode)) {
@@ -73,7 +74,7 @@ object KeyFiles {
             } else {
                 defaultKid
             }
-        return SecretKeyFile(path, purpose, kid, bytes)
+        return SecretKeyFile(path, purpose, kid, key)
     }
 
     /** PEM 키 하나 — 표준 PEM 앞의 머리글(`Purpose: …` 등)은 표시용이지만 엉뚱한 파일을 막는 검사에는 쓴다 (06 §3-6-3) */

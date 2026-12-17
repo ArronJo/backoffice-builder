@@ -197,6 +197,25 @@ class AttachmentFileKeyTest {
     }
 
     @Test
+    fun `CNSA 2·0 — 암호문 지문은 SHA-384 로 sha384 칸에 두고, 그 전 줄은 키 정리가 채운다`() {
+        val b = owner()
+        val (n, id) = uploadOne(b)
+        val stored = Files.readAllBytes(body(n, id))
+        val want =
+            java.security.MessageDigest
+                .getInstance("SHA-384")
+                .digest(stored)
+                .toHexString()
+        assertEquals(want, String(requireNotNull(column(id, "sha384"))))
+        assertEquals("", String(requireNotNull(column(id, "sha256"))), "옛 칸 sha256 은 비워 둔다")
+        // 2026-12-17 전 줄 — sha384 가 없다
+        jdbc.sql("UPDATE bo_attachment SET sha384 = NULL WHERE id = ?").param(id).update()
+        val counts = rekey.run()
+        assertEquals(1, counts["sha384"], counts.toString())
+        assertEquals(want, String(requireNotNull(column(id, "sha384"))))
+    }
+
+    @Test
     fun `다른 파일의 감싼 키를 옮겨 붙이면 풀리지 않는다`() {
         val b = owner()
         val (_, a) = uploadOne(b)

@@ -2,8 +2,9 @@
 # 키 파일 (docs/10. 암호화/08. 키 사용.md §1-8) — keys/ 는 Git · 배포물에 넣지 않는다 (§1-7)
 backoffice.keys.aes.files=keys/personal-data-aes-256-kid1.key
 backoffice.keys.aes.active-kid=1
-backoffice.keys.hmac=keys/audit-log-hmac-sha256.key
-backoffice.keys.pepper=keys/password-pepper-hmac-sha256.key
+# 감사 로그 체인 · 페퍼는 HMAC-SHA384 · 384비트 키 (CNSA 2.0)
+backoffice.keys.hmac=keys/audit-log-hmac-sha384.key
+backoffice.keys.pepper=keys/password-pepper-hmac-sha384.key
 backoffice.keys.pepper-active-kid=1
 backoffice.keys.kem=keys/login-kem-1024.key
 backoffice.keys.kem-public=keys/login-kem-1024.pub

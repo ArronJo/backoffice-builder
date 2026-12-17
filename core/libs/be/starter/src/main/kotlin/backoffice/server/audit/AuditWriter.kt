@@ -157,10 +157,10 @@ class AuditWriter(
         if (contentless) {
             return linkedMapOf(
                 "size" to bytes.size.toString(),
-                "sha256" to
+                "sha384" to
                     Verbatim(
                         backoffice.crypto.Digests
-                            .sha256(bytes)
+                            .sha384(bytes)
                             .toHexString(),
                     ),
             )

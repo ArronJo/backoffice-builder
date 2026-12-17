@@ -28,7 +28,7 @@ class IpGeoController(
         val path: String,
         val exists: Boolean,
         val bytes: Long?,
-        /** import-ip-geo.py · 화면 업로드가 남긴 기록 — source · sha256 · mode · rows_in_file · imported_at (· imported_by) */
+        /** import-ip-geo.py · 화면 업로드가 남긴 기록 — source · sha384(2026-12-17 전 기록은 sha256) · mode · rows_in_file · imported_at (· imported_by) */
         val meta: Map<String, String>?,
         /** 업로드로 넣을 수 있는가 — primary-owner 만 */
         val canLoad: Boolean,
@@ -112,7 +112,7 @@ class IpGeoController(
     ): Done {
         val ctx = RequestContext.of(req)
         val (name, sha) = loader.finish(body.id, body.mode)
-        ctx.requestBody = linkedMapOf("source" to name, "sha256" to sha, "mode" to body.mode)
+        ctx.requestBody = linkedMapOf("source" to name, "sha384" to sha, "mode" to body.mode)
         return Done("다 받았습니다. 넣는 중입니다 — 도시 판은 1분 안팎 걸립니다.")
     }
 

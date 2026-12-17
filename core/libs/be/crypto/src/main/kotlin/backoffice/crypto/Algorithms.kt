@@ -27,10 +27,13 @@ enum class CryptoAlgorithm(
     val nistQuantumLevel: Int?,
 ) {
     AES_256_GCM("AES-256-GCM", "AES", "ae", "256", "gcm", listOf("encrypt", "decrypt"), "개인정보 암호화 · DB 백업 암호화 · 업로드 파일 암호화", "AES/GCM/NoPadding", 5),
-    HMAC_SHA256("HMAC-SHA256", "HMAC", "mac", null, null, listOf("tag", "verify"), "감사 로그 체인 · 비밀번호 페퍼", "HmacSHA256", null),
+    HMAC_SHA384("HMAC-SHA384", "HMAC", "mac", null, null, listOf("tag", "verify"), "감사 로그 체인 · 비밀번호 페퍼 · 서비스 서버 간 서명 (CNSA 2.0, 2026-12-17)", "HmacSHA384", null),
+
+    /** 2026-12-17 전에 만든 감사 로그 체인 줄 · 비밀번호 해시를 확인할 때만 쓴다 — 새로 만들지 않는다 */
+    HMAC_SHA256("HMAC-SHA256", "HMAC", "mac", null, null, listOf("verify"), "옛 감사 로그 체인 줄 · 옛 비밀번호 해시 확인만 (2026-12-17 전)", "HmacSHA256", null),
     ARGON2ID("Argon2id", "Argon2", "kdf", null, null, listOf("keyderive"), "비밀번호 저장", "Argon2id", null),
     ML_KEM_1024("ML-KEM-1024", "ML-KEM", "kem", "1024", null, listOf("keygen", "decapsulate"), "로그인 키 교환", "ML-KEM-1024", 5),
-    SHA_256("SHA-256", "SHA-2", "hash", "256", null, listOf("digest"), "세션 번호 · 1회 권한 해시", "SHA-256", 2),
+    SHA_384("SHA-384", "SHA-2", "hash", "384", null, listOf("digest"), "세션 번호 · 1회 권한 · 임시번호 · 첨부 지문 · 요청 지문 (CNSA 2.0, 2026-12-17)", "SHA-384", 4),
 }
 
 object Algorithms {
@@ -45,9 +48,10 @@ object Algorithms {
         val kem = Security.getProviders("KEM.${CryptoAlgorithm.ML_KEM_1024.jca}")?.firstOrNull()
         return listOf(
             CryptoAlgorithm.AES_256_GCM to Cipher.getInstance(CryptoAlgorithm.AES_256_GCM.jca).provider.let { "${it.name} ${it.versionStr}" },
+            CryptoAlgorithm.HMAC_SHA384 to Mac.getInstance(CryptoAlgorithm.HMAC_SHA384.jca).provider.let { "${it.name} ${it.versionStr}" },
             CryptoAlgorithm.HMAC_SHA256 to Mac.getInstance(CryptoAlgorithm.HMAC_SHA256.jca).provider.let { "${it.name} ${it.versionStr}" },
             CryptoAlgorithm.ML_KEM_1024 to (kem?.let { "${it.name} ${it.versionStr}" } ?: "확인 불가"),
-            CryptoAlgorithm.SHA_256 to MessageDigest.getInstance(CryptoAlgorithm.SHA_256.jca).provider.let { "${it.name} ${it.versionStr}" },
+            CryptoAlgorithm.SHA_384 to MessageDigest.getInstance(CryptoAlgorithm.SHA_384.jca).provider.let { "${it.name} ${it.versionStr}" },
         ).groupBy({ it.second }, { it.first.algorithmName })
     }
 }

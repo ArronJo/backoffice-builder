@@ -276,7 +276,8 @@ export function IpGeoPage() {
               { term: '파일', value: <Code className="text-ink">{info?.path ?? '-'}</Code> },
               { term: '크기', value: <span className="tabular-nums">{mb(info?.bytes ?? null)}</span> },
               { term: '원본', value: meta?.source ?? '-' },
-              { term: '원본 SHA-256', value: <Code className="break-all">{meta?.sha256 ?? '-'}</Code> },
+              // 2026-12-17 전에 넣은 기록에는 sha256 만 있다
+              { term: meta?.sha384 || !meta?.sha256 ? '원본 SHA-384' : '원본 SHA-256', value: <Code className="break-all">{meta?.sha384 ?? meta?.sha256 ?? '-'}</Code> },
               { term: '넣은 방식', value: meta?.mode ? (MODE_LABEL.get(meta.mode) ?? meta.mode) : '-' },
               { term: '넣은 줄 수', value: <span className="tabular-nums">{meta?.rows_in_file ? `${Number(meta.rows_in_file).toLocaleString('ko-KR')}줄` : '-'}</span> },
               { term: '넣은 시각', value: <span className="tabular-nums">{meta?.imported_at ? formatTime(meta.imported_at) : '-'}</span> },

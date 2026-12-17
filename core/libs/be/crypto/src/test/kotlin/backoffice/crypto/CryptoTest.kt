@@ -68,8 +68,8 @@ class CryptoTest {
 
     @Test
     fun `비밀번호 해시 — BouncyCastle 로 따로 계산한 값과 같다`() {
-        val pepperFile = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256.key", KeyFiles.Purpose.PASSWORD_PEPPER)
-        val pepper = KeyFiles.readSecret(pepperFile, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID)
+        val pepperFile = TestKeyFiles.secret(dir, "password-pepper-hmac-sha384.key", KeyFiles.Purpose.PASSWORD_PEPPER)
+        val pepper = KeyFiles.readSecret(pepperFile, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID, bytes = 48)
         val h = PasswordHasher(listOf(pepper), 1)
         val stored = h.hash("Test!2026aa")
         assertTrue(stored.startsWith("{p1}\$argon2id\$v=19\$m=19456,t=2,p=1\$"), stored)
@@ -80,7 +80,7 @@ class CryptoTest {
         val parts = stored.removePrefix("{p1}").split('$')
         val salt = Base64.getDecoder().decode(parts[4].padEnd((parts[4].length + 3) / 4 * 4, '='))
         val expected = Base64.getDecoder().decode(parts[5].padEnd((parts[5].length + 3) / 4 * 4, '='))
-        val peppered = Base64.getEncoder().encodeToString(HmacSha256(pepper).mac("Test!2026aa".toByteArray()))
+        val peppered = Base64.getEncoder().encodeToString(Hmac(pepper).mac("Test!2026aa".toByteArray()))
         val gen = Argon2BytesGenerator()
         gen.init(
             Argon2Parameters
@@ -96,7 +96,7 @@ class CryptoTest {
         gen.generateBytes(peppered.toByteArray(), out)
         assertArrayEquals(expected, out)
         assertTrue(
-            h.describe().startsWith("Argon2id m=19456KiB t=2 p=1 salt=16B hash=32B pepper=HMAC-SHA256 kid=[1] active-kid=1 (spring-security-crypto 7.1.2, bcprov 1.87"),
+            h.describe().startsWith("Argon2id m=19456KiB t=2 p=1 salt=16B hash=32B pepper=kid 1 HMAC-SHA384 active-kid=1 (spring-security-crypto 7.1.2, bcprov 1.87"),
             h.describe(),
         )
     }
@@ -104,13 +104,13 @@ class CryptoTest {
     private fun pepper(
         name: String,
         kid: Int?,
-    ) = KeyFiles.readSecret(TestKeyFiles.secret(dir, name, KeyFiles.Purpose.PASSWORD_PEPPER, kid), KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID)
+    ) = KeyFiles.readSecret(TestKeyFiles.secret(dir, name, KeyFiles.Purpose.PASSWORD_PEPPER, kid), KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID, bytes = 48)
 
     @Test
     fun `페퍼 kid — 접두어 없는 옛 값은 kid 1, 새 해시는 활성 kid, 설정에 없는 kid 는 알 수 없음`() {
-        val p1 = pepper("password-pepper-hmac-sha256.key", null)
-        val p2 = pepper("password-pepper-hmac-sha256-kid2.key", 2)
-        val p3 = pepper("password-pepper-hmac-sha256-kid3.key", 3)
+        val p1 = pepper("password-pepper-hmac-sha384.key", null)
+        val p2 = pepper("password-pepper-hmac-sha384-kid2.key", 2)
+        val p3 = pepper("password-pepper-hmac-sha384-kid3.key", 3)
         assertEquals(1, p1.kid, "kid 가 없는 페퍼 파일은 kid 1")
         val legacy = PasswordHasher(listOf(p1), 1).hash("Test!2026aa").removePrefix("{p1}")
         assertEquals(1, PasswordHasher.pepperKid(legacy))
@@ -132,14 +132,14 @@ class CryptoTest {
 
     @Test
     fun `페퍼 kid — 같은 kid 둘 · 활성 kid 없음 · 범위 밖 kid 는 기동을 막는다`() {
-        val p1 = pepper("password-pepper-hmac-sha256.key", null)
-        val p1b = pepper("password-pepper-hmac-sha256-kid1.key", 1)
-        val p2 = pepper("password-pepper-hmac-sha256-kid2.key", 2)
+        val p1 = pepper("password-pepper-hmac-sha384.key", null)
+        val p1b = pepper("password-pepper-hmac-sha384-kid1.key", 1)
+        val p2 = pepper("password-pepper-hmac-sha384-kid2.key", 2)
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(listOf(p1, p1b), 1) }
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(listOf(p1, p2), 3) }
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(emptyList(), 1) }
-        val bad = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256-kid0.key", KeyFiles.Purpose.PASSWORD_PEPPER, 0)
-        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(bad, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID) }
+        val bad = TestKeyFiles.secret(dir, "password-pepper-hmac-sha384-kid0.key", KeyFiles.Purpose.PASSWORD_PEPPER, 0)
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(bad, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID, bytes = 48) }
     }
 
     @Test
@@ -172,12 +172,45 @@ class CryptoTest {
 
     @Test
     fun `키 파일 검사 — 용도 · kid · 권한이 틀리면 막는다`() {
-        val f = TestKeyFiles.secret(dir, "audit-log-hmac-sha256.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
-        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.PASSWORD_PEPPER, false) }
-        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.AUDIT_LOG_CHAIN, true) }
-        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(dir.resolve("none.key"), KeyFiles.Purpose.AUDIT_LOG_CHAIN, false) }
+        val f = TestKeyFiles.secret(dir, "audit-log-hmac-sha384.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.PASSWORD_PEPPER, false, bytes = 48) }
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.AUDIT_LOG_CHAIN, true, bytes = 48) }
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(dir.resolve("none.key"), KeyFiles.Purpose.AUDIT_LOG_CHAIN, false, bytes = 48) }
         Files.setPosixFilePermissions(f, PosixFilePermissions.fromString("rw-r--r--"))
-        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.AUDIT_LOG_CHAIN, false) }
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.AUDIT_LOG_CHAIN, false, bytes = 48) }
+    }
+
+    @Test
+    fun `CNSA 2·0 — HMAC-SHA384 키는 384비트, 옛 HMAC-SHA256 페퍼는 확인만 하고 다시 해시한다`() {
+        // 키 길이가 알고리즘과 다르면 막는다
+        val short = TestKeyFiles.secret(dir, "short.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN, bytes = 32)
+        assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(short, KeyFiles.Purpose.AUDIT_LOG_CHAIN, false, bytes = 48) }
+        assertThrows<KeyFiles.KeyFileException> { Hmac(KeyFiles.readSecret(short, KeyFiles.Purpose.AUDIT_LOG_CHAIN, false), CryptoAlgorithm.HMAC_SHA384) }
+        assertEquals(96, Hmac.of(ByteArray(48)).macHex(byteArrayOf(1)).length)
+
+        // 옛 페퍼(kid 1, HMAC-SHA256)로 만든 저장값 — 새 hasher 는 확인하고, 다시 해시하라고 알린다
+        val oldFile = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256.key", KeyFiles.Purpose.PASSWORD_PEPPER, bytes = 32)
+        val old = KeyFiles.readSecret(oldFile, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID)
+        val newer = pepper("password-pepper-hmac-sha384-kid2.key", 2)
+        val legacyHash = legacyHashOf(old, "Test!2026aa")
+        val h = PasswordHasher(listOf(newer), 2, listOf(old))
+        assertEquals(PasswordHasher.Verdict.MATCH, h.verify("Test!2026aa", legacyHash))
+        assertTrue(h.needsRehash(legacyHash))
+        assertTrue(h.hash("Test!2026aa").startsWith("{p2}"))
+        // 옛 페퍼를 활성 kid 로 두면 기동을 막는다
+        assertThrows<KeyFiles.KeyFileException> { PasswordHasher(listOf(newer), 1, listOf(old)) }
+    }
+
+    /** 2026-12-17 전 방식 그대로 만든 저장값 — Argon2id( base64( HMAC-SHA256(페퍼, 비밀번호) ) ) */
+    private fun legacyHashOf(
+        pepper: KeyFiles.SecretKeyFile,
+        password: String,
+    ): String {
+        val peppered = Base64.getEncoder().encodeToString(Hmac(pepper, CryptoAlgorithm.HMAC_SHA256).mac(password.toByteArray()))
+        return "{p1}" +
+            org.springframework.security.crypto.argon2
+                .Argon2PasswordEncoder(16, 32, 1, 19456, 2)
+                .encode(peppered)
     }
 
     @Test

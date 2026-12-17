@@ -91,7 +91,7 @@ const CODES = new Map<string, ActionHelp>([
     'IP_GEO_LOAD',
     H(
       'IP 위치 DB 넣기',
-      'primary-owner 가 설정 > IP 위치 DB 에서 DB-IP CSV 를 올려 넣기 시작한 기록입니다. 요청 칸에 원본 파일 · SHA-256 · 방식(new 초기화 후 새로 · update)이 있습니다.',
+      'primary-owner 가 설정 > IP 위치 DB 에서 DB-IP CSV 를 올려 넣기 시작한 기록입니다. 요청 칸에 원본 파일 · SHA-384(2026-12-17 전 기록은 SHA-256) · 방식(new 초기화 후 새로 · update)이 있습니다.',
     ),
   ],
   ['/api/ip-geo/load/begin', H('IP 위치 DB 업로드 시작', 'IP 위치 DB 업로드를 연 기록입니다.')],

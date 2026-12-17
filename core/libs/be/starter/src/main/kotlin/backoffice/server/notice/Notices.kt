@@ -650,7 +650,7 @@ class BoNoticeController(
 
     private fun sessionKey(ctx: RequestContext): String {
         val s = ctx.sessionInfo ?: throw ApiException.denied()
-        return "S:" + Digests.sha256(s.idHash).toHexString()
+        return "S:" + Digests.sha384(s.idHash).toHexString()
     }
 
     /** 오늘 하루 보지 않기 — 누른 시각부터 24시간이 아니라 한국 날짜가 바뀌면 풀린다 */

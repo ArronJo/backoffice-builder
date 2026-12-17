@@ -84,7 +84,7 @@
 
 | API | 본문 | 응답 |
 |---|---|---|
-| `/api/ip-geo/info` | `{}` | `{path, exists, bytes, meta: {source, sha256, mode, rows_in_file, imported_at, imported_by?} \| null, canLoad, chunkBytes, maxBytes}` |
+| `/api/ip-geo/info` | `{}` | `{path, exists, bytes, meta: {source, sha384, mode, rows_in_file, imported_at, imported_by?} \| null, canLoad, chunkBytes, maxBytes}` — `meta.sha384` 는 원본 파일의 SHA-384. 2026-12-17 전에 넣은 기록은 `sha384` 대신 `sha256` |
 | `/api/ip-geo/load/begin` (primary-owner) | `{name, size}` | `{id}` — 이미 진행 중이면 409 `GEO_BUSY` |
 | `/api/ip-geo/load/chunk` (primary-owner, multipart) | `id` · `index`(0부터 순서대로) · `file`(25MB 아래) | `{message}` |
 | `/api/ip-geo/load/finish` (primary-owner) | `{id, mode}` — mode `new`(초기화 후 새로) · `update` | `{message}` — 넣기는 뒤에서 돈다 |

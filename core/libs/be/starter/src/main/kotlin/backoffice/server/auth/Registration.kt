@@ -53,7 +53,7 @@ class Registration(
             .sql(
                 "INSERT INTO bo_registration_code (id, code_hash, expires_at, failures) VALUES (1, ?, ${DbTime.plusSeconds(CODE_SECONDS)}, 0) " +
                     "ON CONFLICT(id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, failures = 0",
-            ).param(Digests.sha256(code.toByteArray()))
+            ).param(Digests.sha384(code.toByteArray()))
             .update()
         val what = if (mode == Mode.REGISTER) "최초 등록" else "primary-owner 재설정"
         log.info("{} 임시번호: {} (10분 동안 · 모두 합쳐 5회까지 — 다 쓰면 서버를 다시 기동한다)", what, code)
@@ -145,7 +145,7 @@ class Registration(
                 .optional()
                 .orElse(null)
         if (row == null || !row.second || row.third >= MAX_FAILURES) throw exhausted()
-        if (!Digests.equal(row.first, Digests.sha256(code.toByteArray()))) {
+        if (!Digests.equal(row.first, Digests.sha384(code.toByteArray()))) {
             // 틀린 횟수는 이 트랜잭션 안에서 올린다 — 동시 요청으로 5회 제한을 넘지 못하게 (docs/05. 계정 그룹.md §2-8)
             ctx.commitFailure = true
             jdbc.sql("UPDATE bo_registration_code SET failures = failures + 1 WHERE id = 1").update()

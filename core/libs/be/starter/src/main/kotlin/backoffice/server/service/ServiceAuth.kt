@@ -1,7 +1,8 @@
 package backoffice.server.service
 
+import backoffice.crypto.CryptoAlgorithm
 import backoffice.crypto.Digests
-import backoffice.crypto.HmacSha256
+import backoffice.crypto.Hmac
 import backoffice.crypto.KeyFiles
 import backoffice.server.config.BackofficeProperties
 import org.slf4j.LoggerFactory
@@ -14,9 +15,10 @@ import kotlin.math.abs
 
 /**
  * 서비스 서버 간 API 인증 — 서비스 서버가 이용자 본인 확인을 끝낸 뒤 BO 를 부른다 (사용자 결정, 2026-12-07).
- * BO 세션이 아니라 공유 키(`keys/service-api-hmac-sha256.key`, purpose `service-api`)의 HMAC-SHA256 서명으로 호출자를 확인한다.
+ * BO 세션이 아니라 공유 키(`keys/service-api-hmac-sha384.key`, purpose `service-api`, 384비트)의 HMAC-SHA384 서명으로 호출자를 확인한다.
  *
- * 서명 = hex(HMAC-SHA256(키, [payload])) — "v2\n" + 시각 + "\n" + [NONCE_HEADER] 값 + "\n" + 요청 경로 + "\n" + hex(SHA-256(본문 바이트)).
+ * 서명 = hex(HMAC-SHA384(키, [payload])) — "v3\n" + 시각 + "\n" + [NONCE_HEADER] 값 + "\n" + 요청 경로 + "\n" + hex(SHA-384(본문 바이트)).
+ * v3 은 2026-12-17 CNSA 2.0 에 맞춘 판이다 — v2(HMAC-SHA256 · SHA-256)는 받지 않는다.
  * 규격 원본 docs/24. 개인정보 유출 공지/02. 서비스 서버 API.md §2
  * 시각은 유닉스 초이고 서버 시계와 [WINDOW_SECONDS] 안이어야 한다.
  *
@@ -29,14 +31,14 @@ class ServiceAuth(
     private val jdbc: JdbcClient,
 ) {
     private val log = LoggerFactory.getLogger(ServiceAuth::class.java)
-    private val mac: HmacSha256?
-    private val indexMac: HmacSha256?
+    private val mac: Hmac?
+    private val indexMac: Hmac?
 
     init {
         val path = Path.of(props.keys.serviceApi)
         if (Files.exists(path)) {
-            val f = KeyFiles.readSecret(path, KeyFiles.Purpose.SERVICE_API, needsKid = false)
-            mac = HmacSha256(f)
+            val f = KeyFiles.readSecret(path, KeyFiles.Purpose.SERVICE_API, needsKid = false, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA384))
+            mac = Hmac(f, CryptoAlgorithm.HMAC_SHA384)
             indexMac = mac.derive(INDEX_LABEL)
             log.info("키 {} — {} (서비스 서버 간 API 서명 · 회원번호 조회값)", f.purpose.value, mac.describe())
         } else {
@@ -94,8 +96,11 @@ class ServiceAuth(
         private val NONCE = Regex("^[A-Za-z0-9_-]{16,64}$")
         const val WINDOW_SECONDS = 300L
         private const val MAX_TS_LENGTH = 12
-        private const val SIGNATURE_HEX_LENGTH = 64
-        private const val INDEX_LABEL = "backoffice/pii-breach/member-index/v1"
+        private const val SIGNATURE_HEX_LENGTH = 96
+        private const val INDEX_LABEL = "backoffice/pii-breach/member-index/v2"
+
+        /** 회원번호 조회값의 16진수 길이 — 이 길이가 아닌 값(옛 HMAC-SHA256, 64자)은 기동할 때 다시 계산한다 */
+        const val INDEX_HEX_LENGTH = 96
 
         /** 서명할 글 — 서비스 서버도 같은 순서로 만든다 */
         fun payload(
@@ -103,6 +108,6 @@ class ServiceAuth(
             nonce: String,
             path: String,
             body: ByteArray,
-        ): String = "v2\n$timestamp\n$nonce\n$path\n" + Digests.sha256(body).toHexString()
+        ): String = "v3\n$timestamp\n$nonce\n$path\n" + Digests.sha384(body).toHexString()
     }
 }

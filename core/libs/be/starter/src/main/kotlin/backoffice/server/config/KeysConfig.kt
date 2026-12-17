@@ -2,7 +2,8 @@ package backoffice.server.config
 
 import backoffice.audit.AuditChainHasher
 import backoffice.crypto.AesGcmCipher
-import backoffice.crypto.HmacSha256
+import backoffice.crypto.CryptoAlgorithm
+import backoffice.crypto.Hmac
 import backoffice.crypto.KeyExchange
 import backoffice.crypto.KeyFiles
 import backoffice.crypto.password.PasswordHasher
@@ -28,10 +29,33 @@ class KeysConfig {
 
     @Bean
     fun auditChainHasher(props: BackofficeProperties): AuditChainHasher {
-        val f = KeyFiles.readSecret(Path.of(props.keys.hmac), KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = false)
-        val h = HmacSha256(f)
-        log.info("키 {} — {} input=stored-record-utf8", f.purpose.value, h.describe())
-        return AuditChainHasher(h)
+        val f = KeyFiles.readSecret(Path.of(props.keys.hmac), KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = false, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA384))
+        val h = Hmac(f, CryptoAlgorithm.HMAC_SHA384)
+        // 2026-12-17 전의 체인 줄(HMAC-SHA256)을 확인할 옛 키 — 그 전 줄이 없으면 비워 둔다 (docs/09. 감사 로그/02. 레코드.md §4)
+        val legacy =
+            existingLegacy(props.keys.hmacLegacy)?.let {
+                Hmac(
+                    KeyFiles.readSecret(it, KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = false, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA256)),
+                    CryptoAlgorithm.HMAC_SHA256,
+                )
+            }
+        log.info("키 {} — {} input=stored-record-utf8{}", f.purpose.value, h.describe(), legacy?.let { " · 옛 줄 확인 ${it.describe()}" } ?: "")
+        return AuditChainHasher(h, legacy)
+    }
+
+    /**
+     * 옛 HMAC-SHA256 키(확인 전용) — 설정에 있어도 파일이 없으면 경고만 남기고 넘어간다.
+     * 2026-12-17 뒤에 새로 시작한 서버에는 옛 줄 · 옛 해시가 없어 필요 없다. 옛 줄이 있는데 키가 없으면 체인 검사가 어긋남으로 알린다
+     */
+    private fun existingLegacy(path: String?): Path? {
+        val p = path?.trim()?.takeIf { it.isNotEmpty() }?.let(Path::of) ?: return null
+        if (java.nio.file.Files
+                .exists(p)
+        ) {
+            return p
+        }
+        log.warn("옛 HMAC-SHA256 키 없음 ({}) — 2026-12-17 전 감사 로그 줄 · 비밀번호 해시가 없으면 정상이다. 있으면 그 줄 · 계정을 확인할 수 없다", p)
+        return null
     }
 
     @Bean
@@ -62,8 +86,30 @@ class KeysConfig {
     fun passwordHasher(props: BackofficeProperties): PasswordHasher {
         val files =
             props.keys.pepper
-                .map { KeyFiles.readSecret(Path.of(it.trim()), KeyFiles.Purpose.PASSWORD_PEPPER, needsKid = false, defaultKid = PasswordHasher.LEGACY_KID) }
-        val h = PasswordHasher(files, props.keys.pepperActiveKid)
+                .filter { it.isNotBlank() }
+                .map {
+                    KeyFiles.readSecret(
+                        Path.of(it.trim()),
+                        KeyFiles.Purpose.PASSWORD_PEPPER,
+                        needsKid = false,
+                        defaultKid = PasswordHasher.LEGACY_KID,
+                        bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA384),
+                    )
+                }
+        // 2026-12-17 전의 HMAC-SHA256 페퍼 — 그 kid 의 저장값을 확인만 하고, 로그인에 성공하면 활성 페퍼로 다시 해시한다 (CNSA 2.0)
+        val legacy =
+            props.keys.pepperLegacy
+                .mapNotNull(::existingLegacy)
+                .map {
+                    KeyFiles.readSecret(
+                        it,
+                        KeyFiles.Purpose.PASSWORD_PEPPER,
+                        needsKid = false,
+                        defaultKid = PasswordHasher.LEGACY_KID,
+                        bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA256),
+                    )
+                }
+        val h = PasswordHasher(files, props.keys.pepperActiveKid, legacy)
         log.info("키 {} — {}", KeyFiles.Purpose.PASSWORD_PEPPER.value, h.describe())
         return h
     }

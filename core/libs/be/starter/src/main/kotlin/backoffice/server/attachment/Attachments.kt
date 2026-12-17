@@ -144,8 +144,8 @@ class Attachments(
             val actor = RequestContext.of(req).actor
             jdbc
                 .sql(
-                    "INSERT INTO bo_attachment (id, menu, number, stored_path, name, mime, size, sha256, scan, file_key, created_at, created_by) " +
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${DbTime.NOW}, ?)",
+                    "INSERT INTO bo_attachment (id, menu, number, stored_path, name, mime, size, sha256, sha384, scan, file_key, created_at, created_by) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ${DbTime.NOW}, ?)",
                 ).params(
                     id,
                     menu,
@@ -154,7 +154,7 @@ class Attachments(
                     crypto.encryptName(id, name),
                     checked.mime,
                     checked.bytes.size.toLong(),
-                    Digests.sha256(stored).toHexString(),
+                    Digests.sha384(stored).toHexString(),
                     scan,
                     fileKey,
                     actor,
@@ -384,6 +384,28 @@ class Attachments(
     }
 
     /**
+     * 2026-12-17 전 줄의 `sha384` 를 채운다 — 디스크의 암호문을 읽어 SHA-384 를 낸다 (CNSA 2.0, V29).
+     * 파일이 없는 줄은 건너뛰고 로그에 남긴다. @return 채운 줄 수
+     */
+    internal fun fillSha384(): Int {
+        val rows =
+            jdbc
+                .sql("SELECT id, stored_path FROM bo_attachment WHERE sha384 IS NULL")
+                .query { rs, _ -> rs.getString(1) to rs.getString(2) }
+                .list()
+        var done = 0
+        for ((id, rel) in rows) {
+            val path = resolve(rel)
+            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+                log.error("첨부 파일이 디스크에 없다 — SHA-384 를 채우지 못했다. id={}", id)
+                continue
+            }
+            done += jdbc.sql("UPDATE bo_attachment SET sha384 = ? WHERE id = ? AND sha384 IS NULL").params(Digests.sha384(Files.readAllBytes(path)).toHexString(), id).update()
+        }
+        return done
+    }
+
+    /**
      * 옛 방식(공용 키로 본문 암호화) 파일을 파일 키 방식으로 바꾼다. 본문 머리 2바이트로 가린다 — DB 와 디스크 중 어느 쪽에서 멈춰도 다음에 다시 한다.
      * DB 에 새 파일 키를 먼저 쓰고 본문을 바꾼다 — 그 사이에 멈추면 본문은 옛 방식이라 여전히 공용 키로 풀린다
      * @return 바꾼 파일 수
@@ -405,7 +427,7 @@ class Attachments(
             val plain = crypto.openLegacy(id, Files.readAllBytes(path))
             val (stored, fileKey) = crypto.seal(id, plain)
             plain.fill(0)
-            jdbc.sql("UPDATE bo_attachment SET file_key = ?, sha256 = ? WHERE id = ?").params(fileKey, Digests.sha256(stored).toHexString(), id).update()
+            jdbc.sql("UPDATE bo_attachment SET file_key = ?, sha384 = ? WHERE id = ?").params(fileKey, Digests.sha384(stored).toHexString(), id).update()
             // 있는 파일을 `.tmp/` 를 거쳐 한 번에 바꾼다
             write(id, rel, stored)
             done++

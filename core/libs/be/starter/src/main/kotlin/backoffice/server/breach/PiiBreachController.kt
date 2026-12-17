@@ -255,7 +255,7 @@ class PiiBreachController(
     }
 
     /**
-     * 고치며 바뀐 칸 — 감사 로그에 싣는다. 짧은 칸은 바뀌기 전 값을, 본문 칸은 앞뒤 SHA-256 을 남긴다(본문은 감사 로그에 싣지 않는다).
+     * 고치며 바뀐 칸 — 감사 로그에 싣는다. 짧은 칸은 바뀌기 전 값을, 본문 칸은 앞뒤 SHA-384 를 남긴다(2026-12-17 전 이력은 SHA-256)(본문은 감사 로그에 싣지 않는다).
      * 게시한 공지의 바뀌기 전 본문은 [PiiBreachStore.keepHistory] 가 이력 표에 둔다
      */
     private fun changes(
@@ -267,7 +267,7 @@ class PiiBreachController(
 
         fun sha(text: String): String =
             backoffice.crypto.Digests
-                .sha256(text.toByteArray(Charsets.UTF_8))
+                .sha384(text.toByteArray(Charsets.UTF_8))
                 .toHexString()
 
         fun short(
@@ -287,7 +287,7 @@ class PiiBreachController(
         ) {
             if (before == after) return
             names += name
-            out[name + "Sha256"] = sha(before) + ">" + sha(after)
+            out[name + "Sha384"] = sha(before) + ">" + sha(after)
         }
         short("kind", old.kind, d.kind)
         short("title", old.title, d.title)

@@ -59,7 +59,7 @@ class ChainWorker(
             val ok =
                 tx.execute { status ->
                     if (!lease()) return@execute false
-                    if (runCatching { hasher.rowMac(record) }.getOrNull() != rowMac) {
+                    if (!hasher.rowMatches(record, rowMac)) {
                         stopped = seq
                         return@execute false
                     }

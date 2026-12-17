@@ -146,9 +146,9 @@ table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
     <tr><td class="k">키 교환</td><td>512 · 768 · 1024 모두 승인, 기본 권고 768</td><td>ML-KEM-1024 만 허용</td><td>ML-KEM-1024</td></tr>
     <tr><td class="k">전자서명</td><td>44 · 65 · 87 모두 승인, 기본 권고 없음</td><td>ML-DSA-87 만 허용</td><td>ML-DSA-87</td></tr>
     <tr><td class="k">대칭 암호</td><td>AES 승인</td><td>AES-256 만 허용</td><td>AES-256-GCM</td></tr>
-    <tr><td class="k">해시</td><td>SHA-2 계열 승인</td><td>SHA-384 · SHA-512 만 허용</td><td>SHA-256 · HMAC-SHA256 — CNSA 2.0 과 불일치</td></tr>
+    <tr><td class="k">해시</td><td>SHA-2 계열 승인</td><td>SHA-384 · SHA-512 만 허용</td><td>SHA-384 · HMAC-SHA384 (2026-12-17 상향)</td></tr>
   </table></div>
-  <div class="kbox"><b>CNSA 2.0 준수 여부.</b> 키 교환과 전자서명은 CNSA 2.0 의 크기와 일치합니다. 해시(감사 로그 체인 · 페퍼 · 세션 번호)는 SHA-256 계열을 사용하므로 시스템 전체가 CNSA 2.0 을 준수하는 상태는 아닙니다. 이 시스템이 따르는 기준은 NIST · RFC · OWASP 입니다 (<a href="01.%20기준.md">01. 기준.md</a>).</div>
+  <div class="kbox"><b>CNSA 2.0 준수 여부.</b> 키 교환 · 전자서명 · 대칭 암호 · 해시가 CNSA 2.0 의 표와 일치합니다 (해시는 2026-12-17 HMAC-SHA384 · SHA-384 로 상향). 비밀번호 저장 방식 Argon2id 는 CNSA 2.0 의 표에 없어 유지하며, 2026-12-17 전에 만든 감사 로그 줄 · 비밀번호 저장값을 확인하기 위한 옛 HMAC-SHA256 키를 확인 전용으로 보관합니다. 이 시스템이 따르는 기준은 NIST · RFC · OWASP 입니다 (<a href="01.%20기준.md">01. 기준.md</a>, <a href="03.%20해시.md">03. 해시.md</a>).</div>
   <div class="kbox blue"><b>FIPS 모듈 승인 범위.</b> 키를 생성하는 OpenSSL FIPS provider 3.5.9 (CMVP #5586) 는 ML-KEM 512 · 768 · 1024 와 ML-DSA 44 · 65 · 87 을 모두 승인 범위에 포함합니다 (<a href="https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/details?validation=41687" target="_blank" rel="noopener noreferrer">CAVP A9077</a>).</div>
 </section>
 

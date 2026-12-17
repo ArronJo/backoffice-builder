@@ -443,13 +443,13 @@ class ApiFilter(
         return dup
     }
 
-    /** 세션(로그인 전은 IP) · API · 본문의 SHA-256. 비밀번호 봉투(`sealed`)는 보낼 때마다 암호문이 달라 비교에서 뺀다 */
+    /** 세션(로그인 전은 IP) · API · 본문의 SHA-384. 비밀번호 봉투(`sealed`)는 보낼 때마다 암호문이 달라 비교에서 뺀다 */
     private fun duplicateKey(ctx: RequestContext): String {
         val who = ctx.sessionInfo?.idHash?.toHexString() ?: "ip:${ctx.clientIp}"
         val tree = RawJson.tree(ctx.rawBody)
         (tree as? ObjectNode)?.remove("sealed")
         val body = tree?.toString()?.toByteArray(Charsets.UTF_8) ?: ctx.rawBody
-        return "$who ${ctx.path} ${Digests.sha256(body).toHexString()}"
+        return "$who ${ctx.path} ${Digests.sha384(body).toHexString()}"
     }
 
     /** 처리기에 가기 전에 거절한 요청도 남긴다 (docs/09. 감사 로그/01. 요구사항.md §2-8) */

@@ -14,6 +14,14 @@
 
 ### 2026-12-17
 
+- 보안: **해시 계열을 NSA CNSA 2.0 에 맞췄다 — HMAC-SHA256 → HMAC-SHA384, SHA-256 → SHA-384.** Argon2id · 난수 생성기는 CNSA 2.0 표에 없어 그대로 둔다.
+  - 감사 로그 체인: 새 줄은 HMAC-SHA384(키 `audit-log-hmac-sha384.key`, 384비트, 16진수 96자). 옛 줄(64자)은 `backoffice.keys.hmac-legacy` 의 옛 키로 확인만 하고, 96자 줄 뒤의 64자 줄은 어긋난 것으로 본다. `scripts/check/verify-audit-chain.py` 는 옛 키를 셋째 인자로 받는다.
+  - 비밀번호 페퍼: 새 해시는 HMAC-SHA384 페퍼(kid 2). 옛 페퍼는 `backoffice.keys.pepper-legacy` 로 확인만 하고 로그인에 성공하면 다시 해시한다.
+  - 서비스 서버 간 API 서명 규격 **v3**(HMAC-SHA384 · 본문 SHA-384). v2 는 받지 않는다 — 연동하는 서비스 서버도 v3 로 바꿔야 한다. 회원번호 조회값은 기동할 때 다시 계산한다.
+  - SHA-384 로: 세션 번호 저장값(**배포할 때 로그인 중인 세션이 모두 끊긴다**) · 1회 권한 · 임시번호 · 같은 요청 비교 · 감사 기록 본문 지문 · 유출 공지 이력 지문 · IP 위치 DB 지문.
+  - 첨부: 새 칸 `bo_attachment.sha384`(마이그레이션 V29), 옛 줄은 키 정리가 채운다.
+  - 키 생성: `gen-secret-key.sh` 의 hmac · pepper · service 가 HMAC-SHA384 · 384비트. 키 파일 검사가 알고리즘별 길이를 본다. 옛 키는 설정에 있어도 파일이 없으면 경고만 남긴다.
+  - **이미 배포한 곳**: `keys/` 에 `audit-log-hmac-sha384.key` · `password-pepper-hmac-sha384-kid2.key`(`--kid 2`)를 만들고, 설정에 `hmac-legacy` · `pepper-legacy`(옛 키) · `pepper-active-kid=2` 를 둔다 (`server/be/src/main/resources/application.properties` 참고).
 - 문서: NSA 원문 2건의 "미확인" 을 풀었다 — 원래 주소에서 받은 파일과 아카이브 사본의 SHA-256 이 일치 (`docs/10. 암호화/09` §2, 크기표 HTML 링크를 원래 주소로).
 - 문서: `README.md` 주요 기능 — NSA CNSA 2.0 대조 결과(AES-256 · ML-KEM-1024 · ML-DSA-87 일치, 해시는 SHA-384 · SHA-512 요구로 불일치 — 전체 준수 아님)를 적었다.
 - 문서: `README.md` 주요 기능 — 암호화 · 키 교환 · 전자서명이 NIST 양자내성 보안 등급 5 로 구성되어 있음을 적고, 해시 계열은 대상이 아님을 함께 밝혔다. 크기표 HTML 로 연결.

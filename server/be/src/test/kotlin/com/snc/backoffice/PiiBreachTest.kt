@@ -1,6 +1,6 @@
 package com.snc.backoffice
 
-import backoffice.crypto.HmacSha256
+import backoffice.crypto.Hmac
 import backoffice.crypto.KeyFiles
 import backoffice.crypto.TestKeyFiles
 import backoffice.crypto.password.PasswordHasher
@@ -38,7 +38,7 @@ class PiiBreachTest {
         @DynamicPropertySource
         fun props(r: DynamicPropertyRegistry) {
             val dir = TestKeys.register(r, Files.createTempDirectory("pii-breach-db").resolve("t.db"))
-            serviceKey = TestKeyFiles.secret(dir, "service-api-hmac-sha256.key", KeyFiles.Purpose.SERVICE_API)
+            serviceKey = TestKeyFiles.secret(dir, "service-api-hmac-sha384.key", KeyFiles.Purpose.SERVICE_API)
             r.add("backoffice.keys.service-api") { serviceKey.toString() }
             r.add("backoffice.rate.before-login-per-minute") { "100000" }
         }
@@ -91,7 +91,7 @@ class PiiBreachTest {
         at: Instant = Instant.now(),
         b: Browser = Browser(port),
     ): Browser.Res {
-        val mac = HmacSha256(KeyFiles.readSecret(serviceKey, KeyFiles.Purpose.SERVICE_API, needsKid = false))
+        val mac = Hmac(KeyFiles.readSecret(serviceKey, KeyFiles.Purpose.SERVICE_API, needsKid = false, bytes = 48))
         val ts = at.epochSecond.toString()
         val nonce =
             java.util.UUID
@@ -244,7 +244,7 @@ class PiiBreachTest {
         assertEquals(401, owner.postJson("/api/service/pii-breach/list", page).status)
         // 서명을 다른 본문에 옮겨 쓰면 거절
         val ts = Instant.now().epochSecond.toString()
-        val mac = HmacSha256(KeyFiles.readSecret(serviceKey, KeyFiles.Purpose.SERVICE_API, needsKid = false))
+        val mac = Hmac(KeyFiles.readSecret(serviceKey, KeyFiles.Purpose.SERVICE_API, needsKid = false, bytes = 48))
         val once = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         val sigOfPage = mac.macHex(ServiceAuth.payload(ts, once, "/api/service/pii-breach/list", page.toByteArray()).toByteArray())
         val headers = mapOf(ServiceAuth.TIMESTAMP_HEADER to ts, ServiceAuth.NONCE_HEADER to once, ServiceAuth.SIGNATURE_HEADER to sigOfPage)

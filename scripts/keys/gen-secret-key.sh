@@ -4,7 +4,7 @@
 # 사용법: gen-secret-key.sh <aes|backup|upload> --kid <1~65535> [출력 파일]
 #         gen-secret-key.sh pepper [--kid <1~65535>] [출력 파일]
 #         gen-secret-key.sh hmac [출력 파일]
-#         gen-secret-key.sh service [출력 파일]  — 서비스 서버 간 API 서명 키 (keys/service-api-hmac-sha256.key)
+#         gen-secret-key.sh service [출력 파일]  — 서비스 서버 간 API 서명 키 (keys/service-api-hmac-sha384.key)
 #   예) gen-secret-key.sh aes --kid 1 keys/personal-data-aes-256-kid1.key → 파일에 쓴다. 키 값은 화면에 찍지 않는다
 #   예) gen-secret-key.sh hmac | <받을 프로그램> → 키 파일 내용을 표준출력으로, 요약은 표준에러로 낸다
 #                                                 표준출력이 터미널 · 일반 파일이면 거부한다 (lib/stdout-guard.sh)
@@ -15,7 +15,7 @@
 #
 # 파일 형식: JWK (RFC 7517 — JSON 으로 키를 적는 표준). docs/10. 암호화/06. 키 발급.md §3
 #   kty     "oct" — 대칭키 (RFC 7518 §6.4)
-#   alg     "A256GCM" · "HS256" (RFC 7518 §5.1 · §3.1)
+#   alg     "A256GCM" · "HS384" (RFC 7518 §5.1 · §3.1)
 #   key_ops 허용 연산 (RFC 7517 §4.3)
 #   k       키 값, base64url (RFC 7518 §6.4.1)
 #   kid     키 ID (RFC 7517 §4.5) — AES · 백업 키는 필수, 페퍼는 선택(없으면 서버가 kid 1 로 본다)
@@ -72,7 +72,7 @@ fi
 
 # 키 길이(바이트)
 #   aes  : AES-256 은 키가 256비트 = 32바이트
-#   hmac · pepper : HMAC-SHA256 은 키가 해시 출력 길이(32바이트)보다 짧으면 안 된다 (RFC 2104 §3)
+#   hmac · pepper · service : HMAC-SHA384 는 키를 해시 출력 길이(48바이트 = 384비트)로 둔다 (RFC 2104 §3, CNSA 2.0 — 2026-12-17 전: HMAC-SHA256 · 32바이트)
 # purpose_id 는 파일에 들어가는 값이라 ASCII 로 둔다
 case "$type" in
   aes)
@@ -100,26 +100,26 @@ case "$type" in
     purpose="업로드 파일 암호화 (docs/21. 파일 저장.md §3)"
     ;;
   hmac)
-    bytes=32
-    alg=HMAC-SHA256
-    jwk_alg=HS256
+    bytes=48
+    alg=HMAC-SHA384
+    jwk_alg=HS384
     key_ops='["sign", "verify"]'
     purpose_id=audit-log-chain
     purpose="감사 로그 체인 (docs/10. 암호화/03. 해시.md)"
     ;;
   pepper)
-    bytes=32
-    alg=HMAC-SHA256
-    jwk_alg=HS256
+    bytes=48
+    alg=HMAC-SHA384
+    jwk_alg=HS384
     key_ops='["sign", "verify"]'
     purpose_id=password-pepper
     purpose="비밀번호 페퍼 (docs/10. 암호화/04. 비밀번호 해시.md §4)"
     ;;
   service)
     # 서비스 서버와 나눠 갖는 키 — BO 서버 서명 확인 · 회원번호 조회값 (core/libs/be/starter/.../service/ServiceAuth.kt)
-    bytes=32
-    alg=HMAC-SHA256
-    jwk_alg=HS256
+    bytes=48
+    alg=HMAC-SHA384
+    jwk_alg=HS384
     key_ops='["sign", "verify"]'
     purpose_id=service-api
     purpose="서비스 서버 간 API 서명 (개인정보 유출 공지 조회)"

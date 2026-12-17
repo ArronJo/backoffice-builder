@@ -72,8 +72,8 @@ def rows(path):
                 raise ValueError(f"{n}번째 줄의 칸이 {len(r)}개다 — DB-IP 나라 판(3칸) · 도시 판(8칸)이 아니다")
 
 
-def sha256(path):
-    h = hashlib.sha256()
+def sha384(path):
+    h = hashlib.sha384()
     with open(path, "rb") as f:
         for b in iter(lambda: f.read(1 << 20), b""):
             h.update(b)
@@ -161,7 +161,7 @@ def main():
         con.execute("CREATE TABLE IF NOT EXISTS ip_geo_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         meta = {
             "source": os.path.basename(a.csv),
-            "sha256": sha256(a.csv),
+            "sha384": sha384(a.csv),
             "mode": mode,
             "rows_in_file": str(n),
             "imported_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),

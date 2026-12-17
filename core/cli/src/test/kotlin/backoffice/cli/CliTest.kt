@@ -256,8 +256,9 @@ class CliTest {
         assertEquals(0, run(listOf("cbom", out.toString())))
         val text = Files.readString(out)
         assertTrue("ML-KEM-1024" in text && "\"cryptographic-asset\"" in text)
-        // NIST 양자내성 등급 — ML-KEM-1024 · AES-256-GCM 은 5, SHA-256 은 2
-        assertTrue("\"nistQuantumSecurityLevel\" : 5" in text && "\"nistQuantumSecurityLevel\" : 2" in text, text)
+        // NIST 양자내성 등급 — ML-KEM-1024 · AES-256-GCM 은 5, SHA-384 는 4 (CNSA 2.0, 2026-12-17)
+        assertTrue("\"nistQuantumSecurityLevel\" : 5" in text && "\"nistQuantumSecurityLevel\" : 4" in text, text)
+        assertTrue("HMAC-SHA384" in text && "SHA-384" in text, text)
     }
 
     @Test

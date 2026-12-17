@@ -309,7 +309,7 @@ class PiiBreachSubjects(
                     SubjectRow(rs.getLong(2).toString(), "", null, null, null, PiiBreachStore.splitItems(rs.getString(3)), rs.getString(4), rs.getString(5), rs.getString(6))
             }.list()
 
-    /** 서비스 연동 키를 둔 뒤 처음 기동하면 비어 있는 회원번호 조회값을 채운다. 같은 공지 안에서 겹치면 그 줄은 비워 두고 로그에 남긴다 */
+    /** 서비스 연동 키를 둔 뒤 처음 기동하면 비어 있거나 옛 방식(HMAC-SHA256, 64자)인 회원번호 조회값을 채운다. 같은 공지 안에서 겹치면 그 줄은 비워 두고 로그에 남긴다 */
     @EventListener(ApplicationReadyEvent::class)
     fun fillIndex() {
         if (!service.enabled) return
@@ -319,8 +319,10 @@ class PiiBreachSubjects(
         while (true) {
             val batch =
                 jdbc
-                    .sql("SELECT id, member_no FROM bo_pii_breach_subject WHERE member_index IS NULL AND id > ? ORDER BY id LIMIT $FILL_BATCH")
-                    .param(after)
+                    .sql(
+                        "SELECT id, member_no FROM bo_pii_breach_subject " +
+                            "WHERE (member_index IS NULL OR length(member_index) <> ${ServiceAuth.INDEX_HEX_LENGTH}) AND id > ? ORDER BY id LIMIT $FILL_BATCH",
+                    ).param(after)
                     .query { rs, _ -> rs.getLong(1) to rs.getBytes(2) }
                     .list()
             if (batch.isEmpty()) break

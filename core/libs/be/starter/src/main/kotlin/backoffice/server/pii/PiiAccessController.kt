@@ -343,7 +343,7 @@ class PiiAccessController(
         val (token, raw) = Randoms.token()
         jdbc
             .sql("INSERT INTO bo_pii_reveal (token, session_hash, api, query_hash, expires_at) VALUES (?, ?, ?, ?, ${DbTime.plusSeconds(REVEAL_SECONDS)})")
-            .params(Digests.sha256(raw), s.idHash, body.api, Digests.sha256(body.query.toByteArray(Charsets.UTF_8)))
+            .params(Digests.sha384(raw), s.idHash, body.api, Digests.sha384(body.query.toByteArray(Charsets.UTF_8)))
             .update()
         return mapOf("token" to token)
     }
