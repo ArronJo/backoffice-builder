@@ -1,0 +1,173 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>양자내성 암호 크기표 — ML-KEM · ML-DSA</title>
+<link rel="icon" href="data:,">
+<!--
+  ML-KEM(키 교환) · ML-DSA(전자서명)의 크기별 보안 등급과 바이트 수.
+  형태: 세로 문서 타입 (projects-llm-report/ref/ref-report-vertical). 외부 요청 없음 — CDN · 외부 글꼴을 부르지 않는다.
+  원문 인용 · 확인 방법의 원본은 같은 폴더의 09. 양자내성 기준 출처.md 다. 값을 바꾸면 두 문서를 함께 고친다.
+-->
+<style>
+:root{
+  --navy:#0B2340; --navy2:#16365C; --navy3:#2A4E7A;
+  --aws:#FF9900; --awsd:#C2681C;
+  --fact:#1B5E9E; --factbg:#EEF4FB; --factbd:#C6D9EC;
+  --ink:#16202C; --ink2:#43505F; --mute:#65707E; --line:#DCE1E8; --soft:#F5F7FA;
+  --ok:#1F7A4C; --okbg:#F1F8F3; --okbd:#BFDCC9;
+  --font:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,system-ui,Roboto,
+    'Helvetica Neue','Segoe UI','Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif;
+  --mono:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EEF1F5;color:var(--ink);font-family:var(--font);line-height:1.65;
+  letter-spacing:-0.01em;word-break:keep-all;overflow-wrap:anywhere}
+body::before{content:"";position:fixed;left:0;top:0;bottom:0;width:6px;
+  background:linear-gradient(180deg,var(--navy) 0%,var(--navy3) 55%,var(--aws) 100%);z-index:5}
+.doc{max-width:1120px;margin:0 auto;padding:0 16px 64px}
+code{font-family:var(--mono);font-size:.88em;background:#EEF1F5;border:1px solid #E1E6EC;
+  border-radius:4px;padding:1px 5px;color:var(--navy2)}
+a{color:var(--fact)}
+.cover{margin:0 -16px;padding:56px 40px 44px;color:#fff;background:
+  radial-gradient(900px 480px at 85% 0%,#1D3E68 0%,rgba(29,62,104,0) 62%),
+  linear-gradient(140deg,#08192B 0%,#0B2340 46%,#123054 100%)}
+.cover .kicker{font-size:13px;letter-spacing:.2em;color:var(--aws);font-weight:700}
+.cover h1{font-size:38px;line-height:1.25;font-weight:800;letter-spacing:-.025em;margin:16px 0 0}
+.cover h1 em{font-style:normal;color:var(--aws)}
+.cover .cs{font-size:17px;color:#A9BED6;margin-top:14px}
+.cover .kw{display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+.cover .kw span{border:1px solid rgba(255,255,255,.24);color:#D6E3F0;font-size:13px;
+  padding:6px 13px;border-radius:20px;background:rgba(255,255,255,.05);font-weight:600}
+.cover .meta{margin-top:26px;color:#7E93AC;font-size:13px}
+.cover .toc{margin-top:18px;display:flex;gap:14px;flex-wrap:wrap;font-size:13.5px}
+.cover .toc a{color:#D6E3F0}
+@media (min-width:1152px){.cover{margin:0;border-radius:0 0 14px 14px}}
+section.s{background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:36px 40px 34px;margin-top:22px;min-width:0;max-width:100%}
+.eyebrow{font-size:13px;font-weight:700;letter-spacing:.14em;color:var(--aws);text-transform:uppercase}
+h2.t{font-size:28px;font-weight:800;color:var(--navy);letter-spacing:-.02em;line-height:1.25;margin:6px 0 0}
+.sub{font-size:15.5px;color:var(--mute);margin-top:8px;line-height:1.55}
+.rule{height:3px;width:64px;background:var(--aws);margin:16px 0 22px;border-radius:2px}
+p{margin:0 0 12px;font-size:15px;color:var(--ink2)}
+.src{font-size:13px;color:var(--mute);margin-top:14px}
+.tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;padding:3px 10px;
+  border-radius:20px;white-space:nowrap;vertical-align:middle;margin:2px 4px 2px 0}
+.t-fact{background:var(--factbg);color:var(--fact);border:1px solid var(--factbd)}
+.t-prop{background:#FDF4EA;color:#B4560F;border:1px solid #F0D6B4}
+.t-ok{background:var(--okbg);color:var(--ok);border:1px solid var(--okbd)}
+.kbox{border-left:4px solid var(--aws);background:#FFF9F0;padding:13px 18px;border-radius:0 8px 8px 0;
+  font-size:14.5px;color:var(--ink2);margin-top:16px}
+.kbox b{color:#8A4A0C}
+.kbox.blue{border-left-color:var(--fact);background:var(--factbg)}
+.kbox.blue b{color:var(--fact)}
+ul.notes{margin:14px 0 0;padding-left:20px;font-size:14px;color:var(--ink2)}
+ul.notes li{margin:4px 0}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.tb{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+table.tb th{background:var(--navy);color:#fff;font-weight:700;padding:10px 12px;text-align:left;font-size:13.5px}
+table.tb th.num,table.tb td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+table.tb td{padding:10px 12px;border-bottom:1px solid var(--line);color:var(--ink2);line-height:1.55;vertical-align:top}
+table.tb tr:nth-child(even) td{background:#FAFBFD}
+table.tb tr.use td{background:#FFFBF4}
+table.tb td.k{font-weight:700;color:var(--navy);white-space:nowrap}
+@media (max-width:760px){
+  .cover{padding:40px 22px 32px}
+  .cover h1{font-size:28px}
+  section.s{padding:26px 18px 24px}
+  h2.t{font-size:23px}
+}
+@media print{
+  body{background:#fff}
+  body::before{display:none}
+  section.s{break-inside:avoid-page;border:none;padding:24px 0}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style></head>
+<body>
+<div class="doc">
+
+<header class="cover">
+  <div class="kicker">BACKOFFICE-BUILDER · 암호화 · 양자내성</div>
+  <h1>양자내성 암호의 <em>크기별</em> 보안 등급과 바이트 수<br>— ML-KEM · ML-DSA</h1>
+  <div class="cs">키 교환(ML-KEM)과 전자서명(ML-DSA)의 크기마다 보안 등급, 키 · 암호문 · 서명의 길이를 원문 기준으로 정리하였습니다.</div>
+  <div class="kw"><span>FIPS 203</span><span>FIPS 204</span><span>NIST IR 8547</span><span>NSA CNSA 2.0</span><span>이 시스템: ML-KEM-1024 · ML-DSA-87</span></div>
+  <div class="meta">기준일 2026-12-17 · 원문 인용 · 확인 방법: <a href="09.%20양자내성%20기준%20출처.md">09. 양자내성 기준 출처.md</a></div>
+  <nav class="toc"><a href="#s1">§1 ML-KEM</a><a href="#s2">§2 ML-DSA</a><a href="#s3">§3 NIST · CNSA 2.0</a><a href="#s4">§4 출처</a></nav>
+</header>
+
+<!-- 1 -->
+<section class="s" id="s1">
+  <div class="eyebrow">1. 키 교환</div>
+  <h2 class="t">ML-KEM 값</h2>
+  <p class="sub">ML-KEM(Module-Lattice-Based Key-Encapsulation Mechanism)은 상대의 공개 키로 비밀값을 감싸 전달하는 키 교환 방식입니다. 보안 등급은 1 ~ 5 이며 숫자가 클수록 강합니다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>크기</th><th>보안 등급</th><th class="num">비공개 키<br>(역캡슐화 키)</th><th class="num">공개 키<br>(캡슐화 키)</th><th class="num">암호문</th><th class="num">공유 비밀</th><th>기준</th></tr>
+    <tr><td class="k">ML-KEM-512</td><td>1 (AES-128 수준)</td><td class="num">1,632바이트</td><td class="num">800바이트</td><td class="num">768바이트</td><td class="num">32바이트</td><td>NIST 승인</td></tr>
+    <tr><td class="k">ML-KEM-768</td><td>3 (AES-192 수준)</td><td class="num">2,400바이트</td><td class="num">1,184바이트</td><td class="num">1,088바이트</td><td class="num">32바이트</td><td><span class="tag t-fact">NIST 기본 권고</span></td></tr>
+    <tr class="use"><td class="k">ML-KEM-1024</td><td>5 (AES-256 수준)</td><td class="num">3,168바이트</td><td class="num">1,568바이트</td><td class="num">1,568바이트</td><td class="num">32바이트</td><td><span class="tag t-prop">CNSA 2.0 요구</span><span class="tag t-ok">이 시스템 사용</span></td></tr>
+  </table></div>
+  <ul class="notes">
+    <li>바이트 수의 출처는 <a href="https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf" target="_blank" rel="noopener noreferrer">FIPS 203</a> Table 3, 보안 등급의 출처는 동일 문서 §8 입니다.</li>
+    <li>공유 비밀은 감싸서 주고받는 비밀값이며 크기와 관계없이 32바이트입니다. 이 시스템은 이 값을 AES-256-GCM 키로 사용합니다.</li>
+    <li>768 · 1024 의 공개 키와 암호문은 JDK 25 로 생성하여 측정한 값과 동일합니다.</li>
+    <li>이 시스템의 비공개 키 파일(<code>keys/login-kem-1024.key</code>)에는 역캡슐화 키 3,168바이트와 함께 시드 64바이트가 저장되어 있습니다. OpenSSL 의 저장 형식입니다.</li>
+    <li>이 시스템은 2026-12-17 ML-KEM-768 에서 1024 로 상향하였습니다 (<a href="05.%20공개키%20암호.md">05. 공개키 암호.md</a> §4).</li>
+  </ul>
+</section>
+
+<!-- 2 -->
+<section class="s" id="s2">
+  <div class="eyebrow">2. 전자서명</div>
+  <h2 class="t">ML-DSA 값</h2>
+  <p class="sub">ML-DSA(Module-Lattice-Based Digital Signature Algorithm)는 비공개 키로 서명을 만들고 공개 키로 확인하는 전자서명 방식입니다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>크기</th><th>보안 등급</th><th class="num">비공개 키</th><th class="num">공개 키</th><th class="num">서명</th><th>기준</th></tr>
+    <tr><td class="k">ML-DSA-44</td><td>2 (SHA-256 충돌 수준) — 192비트 미만 난수 생성기를 사용하면 1</td><td class="num">2,560바이트</td><td class="num">1,312바이트</td><td class="num">2,420바이트</td><td>NIST 승인</td></tr>
+    <tr><td class="k">ML-DSA-65</td><td>3 (AES-192 수준)</td><td class="num">4,032바이트</td><td class="num">1,952바이트</td><td class="num">3,309바이트</td><td>NIST 승인</td></tr>
+    <tr class="use"><td class="k">ML-DSA-87</td><td>5 (AES-256 수준)</td><td class="num">4,896바이트</td><td class="num">2,592바이트</td><td class="num">4,627바이트</td><td><span class="tag t-prop">CNSA 2.0 요구</span><span class="tag t-ok">이 시스템 사용</span></td></tr>
+  </table></div>
+  <ul class="notes">
+    <li>바이트 수의 출처는 <a href="https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf" target="_blank" rel="noopener noreferrer">FIPS 204</a> Table 2, 보안 등급과 ML-DSA-44 의 등급 하향 조건은 <a href="https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf" target="_blank" rel="noopener noreferrer">NIST IR 8547</a> 전자서명 표와 그 주석입니다.</li>
+    <li>공개 키와 서명은 JDK 25 로 생성하여 측정한 값과 동일합니다. ML-DSA-87 은 이 시스템의 키 생성 스크립트(<code>scripts/keys/gen-keypair.sh dsa</code>)로 생성하여 서명 · 검증을 확인하였습니다.</li>
+    <li>NIST 는 ML-DSA 의 크기를 선택하는 기본 권고를 두지 않았습니다. 이 시스템은 키 교환과 동일한 보안 등급 5 로 맞추어 ML-DSA-87 을 선택하였으며, 등급을 맞추는 기준은 자체 판정입니다 (<a href="07.%20전자서명.md">07. 전자서명.md</a> §2).</li>
+  </ul>
+</section>
+
+<!-- 3 -->
+<section class="s" id="s3">
+  <div class="eyebrow">3. 기준 비교</div>
+  <h2 class="t">NIST 와 NSA CNSA 2.0 의 차이</h2>
+  <p class="sub">NIST 는 모든 기관이 사용하는 표준을 정합니다. CNSA 2.0 은 NSA 가 미국 국가안보시스템(NSS)에 적용하는 알고리즘 모음입니다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>구분</th><th>NIST</th><th>NSA CNSA 2.0 (미국 국가안보시스템 전용)</th><th>이 시스템</th></tr>
+    <tr><td class="k">키 교환</td><td>512 · 768 · 1024 모두 승인, 기본 권고 768</td><td>ML-KEM-1024 만 허용</td><td>ML-KEM-1024</td></tr>
+    <tr><td class="k">전자서명</td><td>44 · 65 · 87 모두 승인, 기본 권고 없음</td><td>ML-DSA-87 만 허용</td><td>ML-DSA-87</td></tr>
+    <tr><td class="k">대칭 암호</td><td>AES 승인</td><td>AES-256 만 허용</td><td>AES-256-GCM</td></tr>
+    <tr><td class="k">해시</td><td>SHA-2 계열 승인</td><td>SHA-384 · SHA-512 만 허용</td><td>SHA-256 · HMAC-SHA256 — CNSA 2.0 과 불일치</td></tr>
+  </table></div>
+  <div class="kbox"><b>CNSA 2.0 준수 여부.</b> 키 교환과 전자서명은 CNSA 2.0 의 크기와 일치합니다. 해시(감사 로그 체인 · 페퍼 · 세션 번호)는 SHA-256 계열을 사용하므로 시스템 전체가 CNSA 2.0 을 준수하는 상태는 아닙니다. 이 시스템이 따르는 기준은 NIST · RFC · OWASP 입니다 (<a href="01.%20기준.md">01. 기준.md</a>).</div>
+  <div class="kbox blue"><b>FIPS 모듈 승인 범위.</b> 키를 생성하는 OpenSSL FIPS provider 3.5.9 (CMVP #5586) 는 ML-KEM 512 · 768 · 1024 와 ML-DSA 44 · 65 · 87 을 모두 승인 범위에 포함합니다 (<a href="https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/details?validation=41687" target="_blank" rel="noopener noreferrer">CAVP A9077</a>).</div>
+</section>
+
+<!-- 4 -->
+<section class="s" id="s4">
+  <div class="eyebrow">4. 출처</div>
+  <h2 class="t">원문 문서</h2>
+  <p class="sub">원문 인용 문구와 확인 방법은 <a href="09.%20양자내성%20기준%20출처.md">09. 양자내성 기준 출처.md</a> 에 기록되어 있습니다.</p>
+  <div class="rule"></div>
+  <div class="scroll"><table class="tb">
+    <tr><th>문서</th><th>내용</th><th>비고</th></tr>
+    <tr><td class="k"><a href="https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.203.pdf" target="_blank" rel="noopener noreferrer">NIST FIPS 203</a></td><td>ML-KEM 표준 — 크기 · 등급 · 바이트 수, "NIST recommends using ML-KEM-768 as the default parameter set"</td><td>2026-12-17 확인</td></tr>
+    <tr><td class="k"><a href="https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf" target="_blank" rel="noopener noreferrer">NIST FIPS 204</a></td><td>ML-DSA 표준 — 크기 · 바이트 수</td><td>2026-12-17 확인</td></tr>
+    <tr><td class="k"><a href="https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf" target="_blank" rel="noopener noreferrer">NIST IR 8547 (2026-10 정식판)</a></td><td>양자내성 전환 지침 — 보안 등급 정의, ML-KEM-768 기본 권고, ML-DSA 등급</td><td>2026-12-17 확인</td></tr>
+    <tr><td class="k"><a href="https://web.archive.org/web/20261205150110/https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF" target="_blank" rel="noopener noreferrer">NSA 권고 PP-26-4956 (2026-12)</a></td><td>CNSA 2.0 알고리즘 표 — ML-KEM-1024 · ML-DSA-87 · AES-256 · SHA-384/512, 적용 대상 NSS</td><td>원래 주소가 자동 접근을 차단하여 인터넷 아카이브 사본으로 확인</td></tr>
+    <tr><td class="k"><a href="https://web.archive.org/web/20261207181739/https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF" target="_blank" rel="noopener noreferrer">NSA CNSA 2.0 FAQ v2.2 (2026-10)</a></td><td>CNSA 2.0 의 적용 대상과 알고리즘 표</td><td>인터넷 아카이브 사본으로 확인</td></tr>
+    <tr><td class="k"><a href="https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/details?validation=41687" target="_blank" rel="noopener noreferrer">CAVP A9077</a></td><td>OpenSSL FIPS provider 3.5.9 의 ML-KEM · ML-DSA 승인 크기</td><td>상세 칸을 펼쳐 확인</td></tr>
+  </table></div>
+</section>
+
+</div>
+</body></html>
