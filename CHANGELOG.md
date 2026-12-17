@@ -14,6 +14,7 @@
 
 ### 2026-12-17
 
+- 보안: 업무 서버에서 옛 HMAC-SHA256 페퍼(kid 1)를 설정에서 빼고 키 파일을 지웠다. 그 페퍼로 남은 계정은 로그인이 거절되고 관리자 비밀번호 초기화로 옮긴다 (`docs/10. 암호화/04. 비밀번호 해시.md` §4-8-1).
 - 변경: **시스템 설정 화면에서는 왼쪽에 업무 메뉴 대신 시스템 메뉴가 나온다** — 계정 정책 · 회원 가입 · IP 차단 · 업로드 파일 형식을 메뉴로 하나씩 연다(주소 `/system-settings/<메뉴>`, `/system-settings` 는 계정 정책). 생성 경로가 `system-settings/[[...menu]]/page.tsx` 로 바뀌었다 — 업무 프로젝트는 `./gradlew :server:generate` 로 다시 만든다 (`docs/16. 화면.md` §1-38-2).
 - 추가: **첨부로 올릴 수 있는 형식을 늘리고, 시스템 설정에서 형식마다 켜고 끌 수 있게 했다** (전: jpg · png · pdf · xlsx · docx · pptx 6가지만).
   - 새 형식: hwp · hwpx · txt · log · sql · md · csv · gif · bmp · ai · eml · zip · tar · 7z · rar · ogg. 모두 기본값 켜짐이고 내려받기만 한다.
