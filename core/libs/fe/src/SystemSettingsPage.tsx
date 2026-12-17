@@ -1,5 +1,5 @@
 'use client';
-// 설정 > 시스템 설정 — 켜고 끄는 시스템 기능 · IP 차단. primary-owner 만 (docs/16. 화면.md §1-38 · docs/01. 접근 통제.md §1-9 · §1-10)
+// 설정 > 시스템 설정 — 왼쪽 시스템 메뉴로 항목 하나씩 연다(계정 정책 · 회원 가입 · IP 차단 · 업로드 파일 형식). primary-owner 만 (docs/16. 화면.md §1-38 · docs/01. 접근 통제.md §1-9 · §1-10)
 // 바꾸면 감사 로그 SYSTEM_SETTING_CHANGE · IP_POLICY_ADD · IP_POLICY_DELETE. 업로드 파일 형식 켜기 · 끄기도 SYSTEM_SETTING_CHANGE (docs/21. 파일 저장.md §4-8)
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Code, Combobox, FilterBar, Muted, Sub } from './adminParts';
@@ -7,6 +7,8 @@ import { messageOf, post } from './api';
 import { countryName } from './DevicesPage';
 import { canSee, formatTime } from './labels';
 import { useShell } from './shell';
+import { systemMenuOf } from './systemMenu';
+import { usePathname } from 'next/navigation';
 import {
   Button,
   ConfirmDialog,
@@ -187,6 +189,8 @@ function SwitchHeading({ id, item, view, onToggle }: { id: string; item: Item; v
 
 export function SystemSettingsPage() {
   const { dashboard: d } = useShell();
+  // 왼쪽 시스템 메뉴에서 고른 항목 — 주소 /system-settings/<key> (src/systemMenu.ts)
+  const menu = systemMenuOf(usePathname());
   const [view, setView] = useState<View | null>(null);
   const [notice, setNotice] = useState<NoticeValue>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -227,16 +231,21 @@ export function SystemSettingsPage() {
   const signup = view?.items.find((it) => it.name === 'signup');
   return (
     <Page>
-      <PageTitle description="계정 정책과 켜고 끄는 시스템 기능 · IP 차단입니다. primary-owner 만 바꿀 수 있고, 바꾸신 기록은 감사 로그에 남습니다.">시스템 설정</PageTitle>
+      <PageTitle description="primary-owner 만 바꿀 수 있고, 바꾸신 기록은 감사 로그에 남습니다. 왼쪽 메뉴에서 항목을 고르세요.">
+        {menu ? `시스템 설정 · ${menu.label}` : '시스템 설정'}
+      </PageTitle>
       <Notice value={notice} />
-      {view && <AccountPolicySection key={view.accountPolicy.items.map((it) => `${it.name}=${it.value}`).join(',')} view={view} setView={setView} setNotice={setNotice} />}
-      {view && signup && (
+      {!menu && <Notice value={{ intent: 'error', text: '없는 메뉴입니다. 왼쪽 메뉴에서 항목을 고르세요.' }} />}
+      {view && menu?.key === 'account-policy' && (
+        <AccountPolicySection key={view.accountPolicy.items.map((it) => `${it.name}=${it.value}`).join(',')} view={view} setView={setView} setNotice={setNotice} />
+      )}
+      {view && menu?.key === 'signup' && signup && (
         <section className={SECTION} aria-labelledby="signup">
           <SwitchHeading id="signup" item={signup} view={view} onToggle={setAsking} />
         </section>
       )}
-      {view && <IpBlock view={view} version={version} setNotice={setNotice} onToggle={setAsking} />}
-      {view && <UploadTypesSection view={view} setView={setView} setNotice={setNotice} />}
+      {view && menu?.key === 'ip-block' && <IpBlock view={view} version={version} setNotice={setNotice} onToggle={setAsking} />}
+      {view && menu?.key === 'upload-types' && <UploadTypesSection view={view} setView={setView} setNotice={setNotice} />}
       <ConfirmDialog
         open={asking !== null}
         title={ask?.title ?? ''}

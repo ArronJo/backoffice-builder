@@ -167,8 +167,8 @@ class Generator(
                 "src/app/(app)/ip-block/page.tsx",
                 // 설정 > 업로드 파일 관리 — owner 이상 (docs/21. 파일 저장.md §11)
                 "src/app/(app)/attachments/page.tsx",
-                // 설정 > 시스템 설정 — primary-owner (docs/16. 화면.md §1-38)
-                "src/app/(app)/system-settings/page.tsx",
+                // 설정 > 시스템 설정 — primary-owner. /system-settings/<메뉴> 를 한 화면이 받는다 (docs/16. 화면.md §1-38-2)
+                "src/app/(app)/system-settings/[[...menu]]/page.tsx",
                 "src/app/(app)/password/page.tsx",
                 // 도움말 — 설정의 "도움말" 이 여는 화면 (docs/16. 화면.md §1-24)
                 "src/app/(app)/help/page.tsx",

@@ -14,6 +14,7 @@
 
 ### 2026-12-17
 
+- 변경: **시스템 설정 화면에서는 왼쪽에 업무 메뉴 대신 시스템 메뉴가 나온다** — 계정 정책 · 회원 가입 · IP 차단 · 업로드 파일 형식을 메뉴로 하나씩 연다(주소 `/system-settings/<메뉴>`, `/system-settings` 는 계정 정책). 생성 경로가 `system-settings/[[...menu]]/page.tsx` 로 바뀌었다 — 업무 프로젝트는 `./gradlew :server:generate` 로 다시 만든다 (`docs/16. 화면.md` §1-38-2).
 - 추가: **첨부로 올릴 수 있는 형식을 늘리고, 시스템 설정에서 형식마다 켜고 끌 수 있게 했다** (전: jpg · png · pdf · xlsx · docx · pptx 6가지만).
   - 새 형식: hwp · hwpx · txt · log · sql · md · csv · gif · bmp · ai · eml · zip · tar · 7z · rar · ogg. 모두 기본값 켜짐이고 내려받기만 한다.
   - 시스템 설정 > 업로드 파일 형식: 형식마다 스위치 · 검사 수준을 보인다. 시스템이 판별할 수 있는 형식만 목록에 있어 실행 파일은 켤 수 없다. 바꾸면 감사 로그 `SYSTEM_SETTING_CHANGE`(`upload-type:<확장자>`).

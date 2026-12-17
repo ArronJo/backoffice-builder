@@ -29,6 +29,8 @@ import {
   PlugDisconnected20Regular,
   ContactCard20Regular,
   DocumentText20Regular,
+  PersonAdd20Regular,
+  DocumentArrowUp20Regular,
 } from '@fluentui/react-icons';
 import NextLink from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -38,6 +40,7 @@ import { canSee, formatSeconds, roleLabel } from './labels';
 import { isAnimalAvatar, isObjectAvatar, isPrimaryOwnerAvatar, UserAvatar } from './avatars';
 import { Button, cx, IconButton, LoginWhen, Notice, Popover, Popup, ProgressBar, Spinner, ThemeToggle, type LoginTrace } from './ui';
 import { BrandLogo, BrandName } from './branding';
+import { isSystemPath, SYSTEM_MENU, systemHref, systemMenuOf } from './systemMenu';
 
 /** 결재 한 건 (API.md §4) */
 export type Approval = {
@@ -448,6 +451,27 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
   const me = shell.dashboard.me;
   const nav = navItems(shell.dashboard);
   const isActive = (href: string) => (href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`));
+  // 시스템 설정 화면 — 왼쪽에 업무 메뉴 대신 시스템 메뉴. 지금 메뉴는 주소로 (/system-settings 는 첫 메뉴)
+  const systemNav = isSystemPath(pathname) && canSee.systemSettings(me.role);
+  const systemCurrent = systemMenuOf(pathname)?.key;
+  const systemIcon = new Map<string, ReactNode>([
+    ['account-policy', <Password20Regular key="a" />],
+    ['signup', <PersonAdd20Regular key="s" />],
+    ['ip-block', <ShieldProhibited20Regular key="i" />],
+    ['upload-types', <DocumentArrowUp20Regular key="u" />],
+  ]);
+  const systemGroups = [...new Set(SYSTEM_MENU.map((m) => m.category))].map(
+    (c) =>
+      [
+        c,
+        SYSTEM_MENU.filter((m) => m.category === c).map((m) => ({
+          href: systemHref(m.key),
+          label: m.label,
+          icon: systemIcon.get(m.key) ?? <Options20Regular />,
+          current: m.key === systemCurrent,
+        })),
+      ] as const,
+  );
   const settingsCurrent = nav.settings.some((i) => isActive(i.href));
   const renderTop = (items: NavItem[]) =>
     items.map((i) => (
@@ -461,13 +485,13 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
         </NextLink>
       </li>
     ));
-  const renderLinks = (items: NavItem[]) =>
+  const renderLinks = (items: (NavItem & { current?: boolean })[]) =>
     items.map((i) => (
       <li key={i.href}>
         <NextLink
           href={i.href}
           className={cx(SIDE_LINK, navFolded ? 'justify-center px-0' : 'px-3')}
-          aria-current={isActive(i.href) ? 'page' : undefined}
+          aria-current={(i.current ?? isActive(i.href)) ? 'page' : undefined}
           aria-label={navFolded ? i.label : undefined}
           title={navFolded ? i.label : undefined}
         >
@@ -656,7 +680,32 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
           </div>
         </header>
         <div className="flex min-h-0 flex-1">
-          {nav.work.length > 0 && (
+          {/* 시스템 설정 화면에서는 업무 메뉴 대신 시스템 메뉴 (docs/16. 화면.md §1-38-2) */}
+          {systemNav && (
+            <nav
+              className={cx(
+                'sticky top-14 h-[calc(100dvh-3.5rem)] shrink-0 self-start overflow-y-auto border-r border-rule bg-paper py-5 transition-[width] motion-reduce:transition-none',
+                navFolded ? 'w-16 px-2' : 'w-58 px-3',
+              )}
+              aria-label="시스템 메뉴"
+            >
+              <div className={cx('mb-4 flex items-center gap-1', navFolded ? 'justify-center' : 'justify-between pl-3')}>
+                {!navFolded && <p className="text-micro font-medium text-graphite">시스템 설정</p>}
+                <IconButton size="sm" label={navFolded ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!navFolded} onClick={toggleNav}>
+                  {navFolded ? <PanelLeftExpand20Regular aria-hidden="true" /> : <PanelLeftContract20Regular aria-hidden="true" />}
+                </IconButton>
+              </div>
+              {systemGroups.map(([category, items]) => (
+                <div key={category} className="mb-8 last:mb-0">
+                  {!navFolded && <p className="mb-1 pl-3 text-micro font-semibold text-graphite">{category}</p>}
+                  <ul className="flex flex-col gap-0.5" aria-label={category}>
+                    {renderLinks(items)}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+          )}
+          {!systemNav && nav.work.length > 0 && (
             <nav
               className={cx(
                 'sticky top-14 h-[calc(100dvh-3.5rem)] shrink-0 self-start overflow-y-auto border-r border-rule bg-paper py-5 transition-[width] motion-reduce:transition-none',
