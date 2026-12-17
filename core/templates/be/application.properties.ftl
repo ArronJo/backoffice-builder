@@ -1,15 +1,15 @@
 # 업무 서버 설정 — 빌더가 한 번만 만든다. 값의 뜻: 공통 라이브러리의 BackofficeProperties
 # 키 파일 (docs/10. 암호화/08. 키 사용.md §1-8) — keys/ 는 Git · 배포물에 넣지 않는다 (§1-7)
-backoffice.keys.aes.files=keys/personal-data-aes-1.key
+backoffice.keys.aes.files=keys/personal-data-aes-256-kid1.key
 backoffice.keys.aes.active-kid=1
-backoffice.keys.hmac=keys/audit-log-hmac.key
-backoffice.keys.pepper=keys/password-pepper.key
+backoffice.keys.hmac=keys/audit-log-hmac-sha256.key
+backoffice.keys.pepper=keys/password-pepper-hmac-sha256.key
 backoffice.keys.pepper-active-kid=1
-backoffice.keys.kem=keys/login-kem.key
-backoffice.keys.kem-public=keys/login-kem.pub
+backoffice.keys.kem=keys/login-kem-1024.key
+backoffice.keys.kem-public=keys/login-kem-1024.pub
 # DB 백업 전용 키 · 백업 폴더 (docs/12. 백업.md §2)
-backoffice.keys.backup=keys/db-backup-aes-1.key
-backoffice.keys.upload=keys/upload-file-aes-1.key
+backoffice.keys.backup=keys/db-backup-aes-256-kid1.key
+backoffice.keys.upload=keys/upload-file-aes-256-kid1.key
 backoffice.upload.dir=uploads
 backoffice.backup.dir=backups
 # IP 접속 허용 목록 — 비어 있으면 모두 거절 (docs/01. 접근 통제.md §1-4)

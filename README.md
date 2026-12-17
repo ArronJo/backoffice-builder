@@ -66,12 +66,12 @@ cd backoffice-builder
 ```bash
 export OPENSSL="$HOME/.local/openssl-3.5.9-fips/bin/openssl"
 mkdir -p keys && chmod 700 keys
-scripts/keys/gen-secret-key.sh aes --kid 1 keys/personal-data-aes-1.key
-scripts/keys/gen-secret-key.sh backup --kid 1 keys/db-backup-aes-1.key
-scripts/keys/gen-secret-key.sh upload --kid 1 keys/upload-file-aes-1.key
-scripts/keys/gen-secret-key.sh hmac keys/audit-log-hmac.key
-scripts/keys/gen-secret-key.sh pepper keys/password-pepper.key
-scripts/keys/gen-keypair.sh kem keys/login-kem
+scripts/keys/gen-secret-key.sh aes --kid 1 keys/personal-data-aes-256-kid1.key
+scripts/keys/gen-secret-key.sh backup --kid 1 keys/db-backup-aes-256-kid1.key
+scripts/keys/gen-secret-key.sh upload --kid 1 keys/upload-file-aes-256-kid1.key
+scripts/keys/gen-secret-key.sh hmac keys/audit-log-hmac-sha256.key
+scripts/keys/gen-secret-key.sh pepper keys/password-pepper-hmac-sha256.key
+scripts/keys/gen-keypair.sh kem keys/login-kem-1024
 ```
 
 `ls keys` 에 파일 7개가 보이면 된다.
@@ -80,13 +80,13 @@ scripts/keys/gen-keypair.sh kem keys/login-kem
 
 | 파일 | 알고리즘 | 키 길이 | 역할 | 잃으면 |
 |---|---|---|---|---|
-| `personal-data-aes-1.key` | AES-256-GCM | 256비트 (32바이트) | DB 에 저장하는 개인정보(주민등록번호 · 연락처 등)를 암호화한다 | 저장된 개인정보를 읽을 수 없다 |
-| `db-backup-aes-1.key` | AES-256-GCM | 256비트 (32바이트) | DB 백업 파일(`backups/*.db.enc`)을 암호화한다. 개인정보 키와 일부러 나눴다 | 백업으로 되살릴 수 없다 |
-| `upload-file-aes-1.key` | AES-256-GCM | 256비트 (32바이트) | 첨부 파일은 파일마다 새 키(파일 키, 역시 256비트)로 암호화하고, 이 키가 그 파일 키와 파일 이름을 감싼다 | 첨부 파일을 열 수 없다 |
-| `audit-log-hmac.key` | HMAC-SHA256 | 256비트 (32바이트) | 감사 로그를 한 줄씩 앞 줄과 사슬로 묶는다. 누가 지우거나 고치면 검증에서 드러난다. 바꾸지 않는 키다 | 감사 로그가 고쳐지지 않았음을 증명할 수 없다 |
-| `password-pepper.key` | HMAC-SHA256 | 256비트 (32바이트) | 비밀번호를 저장할 때 ① 이 키로 HMAC-SHA256 을 계산하고 ② 그 결과를 Argon2id 로 해시해 DB 에 둔다 — 저장값 = Argon2id( base64( HMAC-SHA256(페퍼, 비밀번호) ) ). 페퍼는 서버만 알아서, DB 가 새어도 비밀번호를 대입해 맞혀 보기 어렵다 | 모든 계정이 로그인할 수 없다 — primary-owner 는 비상 재설정(`server/bin/primary-owner.sh reset`), 나머지는 관리자 초기화로 비밀번호를 다시 정한다 |
-| `login-kem.key` · `login-kem.pub` | ML-KEM-1024 (양자 내성 키 교환) | 공개 키(캡슐화 키) 1568바이트 · 비공개 키(역캡슐화 키) 3168바이트 + 시드 64바이트. 보안 등급 5 (AES-256 수준) | 로그인 · 가입 화면이 공개 키(`.pub`)로 비밀값을 감싸 비밀번호 · 개인정보를 암호화해 보내고, 서버가 비공개 키(`.key`)로 푼다 | 다시 만들면 된다 — 저장된 데이터를 풀 때 쓰지 않는다 |
-| `service-api-hmac.key` (선택) | HMAC-SHA256 | 256비트 (32바이트) | 서비스 서버 간 API(개인정보 유출 공지 조회)의 서명과 회원번호 조회값. 서비스 서버와 같은 키를 나눠 갖는다 — `scripts/keys/gen-secret-key.sh service keys/service-api-hmac.key` ([`docs/24. 개인정보 유출 공지/02. 서비스 서버 API.md`](docs/24.%20개인정보%20유출%20공지/02.%20서비스%20서버%20API.md) §2-3) | 서비스 서버 연동 API 가 모두 거절된다. 없으면 서버는 뜨고 이 API 만 막힌다 |
+| `personal-data-aes-256-kid1.key` | AES-256-GCM | 256비트 (32바이트) | DB 에 저장하는 개인정보(주민등록번호 · 연락처 등)를 암호화한다 | 저장된 개인정보를 읽을 수 없다 |
+| `db-backup-aes-256-kid1.key` | AES-256-GCM | 256비트 (32바이트) | DB 백업 파일(`backups/*.db.enc`)을 암호화한다. 개인정보 키와 일부러 나눴다 | 백업으로 되살릴 수 없다 |
+| `upload-file-aes-256-kid1.key` | AES-256-GCM | 256비트 (32바이트) | 첨부 파일은 파일마다 새 키(파일 키, 역시 256비트)로 암호화하고, 이 키가 그 파일 키와 파일 이름을 감싼다 | 첨부 파일을 열 수 없다 |
+| `audit-log-hmac-sha256.key` | HMAC-SHA256 | 256비트 (32바이트) | 감사 로그를 한 줄씩 앞 줄과 사슬로 묶는다. 누가 지우거나 고치면 검증에서 드러난다. 바꾸지 않는 키다 | 감사 로그가 고쳐지지 않았음을 증명할 수 없다 |
+| `password-pepper-hmac-sha256.key` | HMAC-SHA256 | 256비트 (32바이트) | 비밀번호를 저장할 때 ① 이 키로 HMAC-SHA256 을 계산하고 ② 그 결과를 Argon2id 로 해시해 DB 에 둔다 — 저장값 = Argon2id( base64( HMAC-SHA256(페퍼, 비밀번호) ) ). 페퍼는 서버만 알아서, DB 가 새어도 비밀번호를 대입해 맞혀 보기 어렵다 | 모든 계정이 로그인할 수 없다 — primary-owner 는 비상 재설정(`server/bin/primary-owner.sh reset`), 나머지는 관리자 초기화로 비밀번호를 다시 정한다 |
+| `login-kem-1024.key` · `login-kem-1024.pub` | ML-KEM-1024 (양자 내성 키 교환) | 공개 키(캡슐화 키) 1568바이트 · 비공개 키(역캡슐화 키) 3168바이트 + 시드 64바이트. 보안 등급 5 (AES-256 수준) | 로그인 · 가입 화면이 공개 키(`.pub`)로 비밀값을 감싸 비밀번호 · 개인정보를 암호화해 보내고, 서버가 비공개 키(`.key`)로 푼다 | 다시 만들면 된다 — 저장된 데이터를 풀 때 쓰지 않는다 |
+| `service-api-hmac-sha256.key` (선택) | HMAC-SHA256 | 256비트 (32바이트) | 서비스 서버 간 API(개인정보 유출 공지 조회)의 서명과 회원번호 조회값. 서비스 서버와 같은 키를 나눠 갖는다 — `scripts/keys/gen-secret-key.sh service keys/service-api-hmac-sha256.key` ([`docs/24. 개인정보 유출 공지/02. 서비스 서버 API.md`](docs/24.%20개인정보%20유출%20공지/02.%20서비스%20서버%20API.md) §2-3) | 서비스 서버 연동 API 가 모두 거절된다. 없으면 서버는 뜨고 이 API 만 막힌다 |
 
 - 키 길이 — 비밀키는 키 생성 스크립트의 값(`bytes=32`)이고, 만든 키 파일의 `k` 를 풀어 잰 길이와 같다. ML-KEM 은 키 생성 스크립트가 찍는 공개 키 원본 길이(`원본 1568바이트`)와 비공개 키 파일의 구조(`openssl asn1parse` — 시드 64 + 역캡슐화 키 3168)로 쟀다 (2026-12-17).
 - ML-KEM 크기 — NIST 의 기본 권고는 768, 미국 NSA(CNSA 2.0)는 1024 를 요구한다. 2026-12-17 1024 로 올렸다 ([`docs/10. 암호화/09. 양자내성 기준 출처.md`](docs/10.%20암호화/09.%20양자내성%20기준%20출처.md)).

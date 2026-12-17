@@ -38,7 +38,7 @@ class PiiBreachTest {
         @DynamicPropertySource
         fun props(r: DynamicPropertyRegistry) {
             val dir = TestKeys.register(r, Files.createTempDirectory("pii-breach-db").resolve("t.db"))
-            serviceKey = TestKeyFiles.secret(dir, "service-api-hmac.key", KeyFiles.Purpose.SERVICE_API)
+            serviceKey = TestKeyFiles.secret(dir, "service-api-hmac-sha256.key", KeyFiles.Purpose.SERVICE_API)
             r.add("backoffice.keys.service-api") { serviceKey.toString() }
             r.add("backoffice.rate.before-login-per-minute") { "100000" }
         }

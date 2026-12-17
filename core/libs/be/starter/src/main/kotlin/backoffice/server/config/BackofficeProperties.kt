@@ -51,20 +51,20 @@ data class BackofficeProperties(
     /** 키 파일 경로 (docs/10. 암호화/08. 키 사용.md §1-8) */
     data class Keys(
         val aes: Aes = Aes(),
-        val hmac: String = "keys/audit-log-hmac.key",
-        val pepper: List<String> = listOf("keys/password-pepper.key"),
+        val hmac: String = "keys/audit-log-hmac-sha256.key",
+        val pepper: List<String> = listOf("keys/password-pepper-hmac-sha256.key"),
         val pepperActiveKid: Int = 1,
-        val kem: String = "keys/login-kem.key",
-        val kemPublic: String = "keys/login-kem.pub",
-        val backup: String = "keys/db-backup-aes-1.key",
-        val upload: String = "keys/upload-file-aes-1.key",
+        val kem: String = "keys/login-kem-1024.key",
+        val kemPublic: String = "keys/login-kem-1024.pub",
+        val backup: String = "keys/db-backup-aes-256-kid1.key",
+        val upload: String = "keys/upload-file-aes-256-kid1.key",
         /** 바꾸기 전의 업로드 키 — 풀기 전용. 배치가 파일 키 · 이름을 [upload] 로 다시 감싼 뒤 뺀다 (docs/21. 파일 저장.md §3-7) */
         val uploadPrevious: List<String> = emptyList(),
         /** 서비스 서버 간 API 키 — 없으면 서비스 서버 서명 API 를 거절하고 기동은 한다 ([backoffice.server.service.ServiceAuth]) */
-        val serviceApi: String = "keys/service-api-hmac.key",
+        val serviceApi: String = "keys/service-api-hmac-sha256.key",
     ) {
         data class Aes(
-            val files: List<String> = listOf("keys/personal-data-aes-1.key"),
+            val files: List<String> = listOf("keys/personal-data-aes-256-kid1.key"),
             val activeKid: Int = 1,
         )
     }

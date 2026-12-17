@@ -43,7 +43,7 @@ class DbBackupTest {
         assertTrue(enc.fileName.toString().matches(Regex("backoffice-\\d{8}\\.db\\.enc")))
         assertTrue("backup01" !in String(Files.readAllBytes(enc), Charsets.ISO_8859_1))
         val out = enc.parent.resolve("restored.db")
-        RestoreBackup.main(arrayOf(enc.toString(), keys.resolve("db-backup-aes-1.key").toString(), out.toString()))
+        RestoreBackup.main(arrayOf(enc.toString(), keys.resolve("db-backup-aes-256-kid1.key").toString(), out.toString()))
         DriverManager.getConnection("jdbc:sqlite:$out").use { c ->
             c.createStatement().executeQuery("SELECT login_id FROM bo_account").use { rs ->
                 rs.next()

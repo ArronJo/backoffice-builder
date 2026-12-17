@@ -14,7 +14,7 @@ import kotlin.math.abs
 
 /**
  * 서비스 서버 간 API 인증 — 서비스 서버가 이용자 본인 확인을 끝낸 뒤 BO 를 부른다 (사용자 결정, 2026-12-07).
- * BO 세션이 아니라 공유 키(`keys/service-api-hmac.key`, purpose `service-api`)의 HMAC-SHA256 서명으로 호출자를 확인한다.
+ * BO 세션이 아니라 공유 키(`keys/service-api-hmac-sha256.key`, purpose `service-api`)의 HMAC-SHA256 서명으로 호출자를 확인한다.
  *
  * 서명 = hex(HMAC-SHA256(키, [payload])) — "v2\n" + 시각 + "\n" + [NONCE_HEADER] 값 + "\n" + 요청 경로 + "\n" + hex(SHA-256(본문 바이트)).
  * 규격 원본 docs/24. 개인정보 유출 공지/02. 서비스 서버 API.md §2

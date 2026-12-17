@@ -128,8 +128,8 @@ do_deploy() {
   if [ ! -e "$ROOT/data/backoffice.db" ] && [ -z "$prev" ]; then
     say "DB 가 아직 없어 백업을 건너뜁니다 (처음 배포)"
   else
-    backup=$(java --enable-native-access=ALL-UNNAMED -cp "$REL_DIR/$id/be/lib/*" backoffice.server.cli.CreateBackup "$ROOT/data/backoffice.db" "$ROOT/keys/db-backup-aes-1.key" "$ROOT/backups") ||
-      err "DB 백업에 실패해 배포하지 않았습니다" "키 파일($ROOT/keys/db-backup-aes-1.key)과 DB($ROOT/data/backoffice.db)가 있는지 확인한 뒤 $0 deploy $id"
+    backup=$(java --enable-native-access=ALL-UNNAMED -cp "$REL_DIR/$id/be/lib/*" backoffice.server.cli.CreateBackup "$ROOT/data/backoffice.db" "$ROOT/keys/db-backup-aes-256-kid1.key" "$ROOT/backups") ||
+      err "DB 백업에 실패해 배포하지 않았습니다" "키 파일($ROOT/keys/db-backup-aes-256-kid1.key)과 DB($ROOT/data/backoffice.db)가 있는지 확인한 뒤 $0 deploy $id"
     say "백업 — $backup"
   fi
 

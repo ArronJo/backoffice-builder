@@ -4,8 +4,8 @@
 # 사용법: gen-secret-key.sh <aes|backup|upload> --kid <1~65535> [출력 파일]
 #         gen-secret-key.sh pepper [--kid <1~65535>] [출력 파일]
 #         gen-secret-key.sh hmac [출력 파일]
-#         gen-secret-key.sh service [출력 파일]  — 서비스 서버 간 API 서명 키 (keys/service-api-hmac.key)
-#   예) gen-secret-key.sh aes --kid 1 keys/personal-data-aes-1.key → 파일에 쓴다. 키 값은 화면에 찍지 않는다
+#         gen-secret-key.sh service [출력 파일]  — 서비스 서버 간 API 서명 키 (keys/service-api-hmac-sha256.key)
+#   예) gen-secret-key.sh aes --kid 1 keys/personal-data-aes-256-kid1.key → 파일에 쓴다. 키 값은 화면에 찍지 않는다
 #   예) gen-secret-key.sh hmac | <받을 프로그램> → 키 파일 내용을 표준출력으로, 요약은 표준에러로 낸다
 #                                                 표준출력이 터미널 · 일반 파일이면 거부한다 (lib/stdout-guard.sh)
 # 종료코드: 0 성공 · 1 오류 · 2 사용법 틀림

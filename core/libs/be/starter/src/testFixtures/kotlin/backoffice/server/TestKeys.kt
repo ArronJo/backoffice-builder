@@ -8,8 +8,8 @@ import java.nio.file.Path
 
 /**
  * 시험용 키 · DB · 폴더를 임시 폴더에 만들고 설정에 넣는다 — 운영 키와 다른 키다 (docs/10. 암호화/08. 키 사용.md §1-6).
- * `@DynamicPropertySource` 에서 부른다. [extraPepperKids] 를 주면 kid 를 단 페퍼 파일(`password-pepper-<kid>.key`)을 더 만들고
- * [pepperActiveKid] 로 새 해시를 만든다 — 첫 페퍼 `password-pepper.key` 는 kid 가 없어 kid 1 이다 (docs/10. 암호화/04. 비밀번호 해시.md §4-3).
+ * `@DynamicPropertySource` 에서 부른다. [extraPepperKids] 를 주면 kid 를 단 페퍼 파일(`password-pepper-hmac-sha256-kid<kid>.key`)을 더 만들고
+ * [pepperActiveKid] 로 새 해시를 만든다 — 첫 페퍼 `password-pepper-hmac-sha256.key` 는 kid 가 없어 kid 1 이다 (docs/10. 암호화/04. 비밀번호 해시.md §4-3).
  */
 object TestKeys {
     fun register(
@@ -20,12 +20,12 @@ object TestKeys {
         autoBlock: Boolean = false,
     ): Path {
         val dir = Files.createTempDirectory("bo-keys")
-        val aes = TestKeyFiles.secret(dir, "personal-data-aes-1.key", KeyFiles.Purpose.PERSONAL_DATA, 1)
-        val hmac = TestKeyFiles.secret(dir, "audit-log-hmac.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
-        val pepper = TestKeyFiles.secret(dir, "password-pepper.key", KeyFiles.Purpose.PASSWORD_PEPPER)
+        val aes = TestKeyFiles.secret(dir, "personal-data-aes-256-kid1.key", KeyFiles.Purpose.PERSONAL_DATA, 1)
+        val hmac = TestKeyFiles.secret(dir, "audit-log-hmac-sha256.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
+        val pepper = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256.key", KeyFiles.Purpose.PASSWORD_PEPPER)
         val peppers = listOf(pepper) + extraPepperKids.map { TestKeyFiles.secret(dir, "pepper-$it.key", KeyFiles.Purpose.PASSWORD_PEPPER, it) }
-        val backup = TestKeyFiles.secret(dir, "db-backup-aes-1.key", KeyFiles.Purpose.DB_BACKUP, 1)
-        val uploadKey = TestKeyFiles.secret(dir, "upload-file-aes-1.key", KeyFiles.Purpose.UPLOAD_FILE, 1)
+        val backup = TestKeyFiles.secret(dir, "db-backup-aes-256-kid1.key", KeyFiles.Purpose.DB_BACKUP, 1)
+        val uploadKey = TestKeyFiles.secret(dir, "upload-file-aes-256-kid1.key", KeyFiles.Purpose.UPLOAD_FILE, 1)
         val (kem, kemPub) = TestKeyFiles.kemPair(dir, "kem")
         r.add("backoffice.keys.aes.files") { aes.toString() }
         r.add("backoffice.keys.aes.active-kid") { "1" }

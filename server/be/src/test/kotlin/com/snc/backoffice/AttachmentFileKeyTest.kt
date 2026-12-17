@@ -41,9 +41,9 @@ class AttachmentFileKeyTest {
         fun props(r: DynamicPropertyRegistry) {
             db = Files.createTempDirectory("attach-key-db").resolve("t.db")
             keyDir = TestKeys.register(r, db)
-            val active = TestKeyFiles.secret(keyDir, "upload-file-aes-2.key", KeyFiles.Purpose.UPLOAD_FILE, 2)
+            val active = TestKeyFiles.secret(keyDir, "upload-file-aes-256-kid2.key", KeyFiles.Purpose.UPLOAD_FILE, 2)
             r.add("backoffice.keys.upload") { active.toString() }
-            r.add("backoffice.keys.upload-previous") { keyDir.resolve("upload-file-aes-1.key").toString() }
+            r.add("backoffice.keys.upload-previous") { keyDir.resolve("upload-file-aes-256-kid1.key").toString() }
         }
 
         const val PW = "Test!2026aa"
@@ -64,7 +64,7 @@ class AttachmentFileKeyTest {
 
     /** 바꾸기 전 공용 키(kid 1)만 든 암호기 — 옛 방식 자료를 만든다 */
     private val oldCipher by lazy {
-        AesGcmCipher(listOf(KeyFiles.readSecret(keyDir.resolve("upload-file-aes-1.key"), KeyFiles.Purpose.UPLOAD_FILE, needsKid = true)), 1)
+        AesGcmCipher(listOf(KeyFiles.readSecret(keyDir.resolve("upload-file-aes-256-kid1.key"), KeyFiles.Purpose.UPLOAD_FILE, needsKid = true)), 1)
     }
 
     private fun owner() =

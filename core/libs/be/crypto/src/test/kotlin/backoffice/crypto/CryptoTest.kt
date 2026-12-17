@@ -68,7 +68,7 @@ class CryptoTest {
 
     @Test
     fun `비밀번호 해시 — BouncyCastle 로 따로 계산한 값과 같다`() {
-        val pepperFile = TestKeyFiles.secret(dir, "password-pepper.key", KeyFiles.Purpose.PASSWORD_PEPPER)
+        val pepperFile = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256.key", KeyFiles.Purpose.PASSWORD_PEPPER)
         val pepper = KeyFiles.readSecret(pepperFile, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID)
         val h = PasswordHasher(listOf(pepper), 1)
         val stored = h.hash("Test!2026aa")
@@ -108,9 +108,9 @@ class CryptoTest {
 
     @Test
     fun `페퍼 kid — 접두어 없는 옛 값은 kid 1, 새 해시는 활성 kid, 설정에 없는 kid 는 알 수 없음`() {
-        val p1 = pepper("password-pepper.key", null)
-        val p2 = pepper("password-pepper-2.key", 2)
-        val p3 = pepper("password-pepper-3.key", 3)
+        val p1 = pepper("password-pepper-hmac-sha256.key", null)
+        val p2 = pepper("password-pepper-hmac-sha256-kid2.key", 2)
+        val p3 = pepper("password-pepper-hmac-sha256-kid3.key", 3)
         assertEquals(1, p1.kid, "kid 가 없는 페퍼 파일은 kid 1")
         val legacy = PasswordHasher(listOf(p1), 1).hash("Test!2026aa").removePrefix("{p1}")
         assertEquals(1, PasswordHasher.pepperKid(legacy))
@@ -132,13 +132,13 @@ class CryptoTest {
 
     @Test
     fun `페퍼 kid — 같은 kid 둘 · 활성 kid 없음 · 범위 밖 kid 는 기동을 막는다`() {
-        val p1 = pepper("password-pepper.key", null)
-        val p1b = pepper("password-pepper-1.key", 1)
-        val p2 = pepper("password-pepper-2.key", 2)
+        val p1 = pepper("password-pepper-hmac-sha256.key", null)
+        val p1b = pepper("password-pepper-hmac-sha256-kid1.key", 1)
+        val p2 = pepper("password-pepper-hmac-sha256-kid2.key", 2)
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(listOf(p1, p1b), 1) }
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(listOf(p1, p2), 3) }
         assertThrows<KeyFiles.KeyFileException> { PasswordHasher(emptyList(), 1) }
-        val bad = TestKeyFiles.secret(dir, "password-pepper-0.key", KeyFiles.Purpose.PASSWORD_PEPPER, 0)
+        val bad = TestKeyFiles.secret(dir, "password-pepper-hmac-sha256-kid0.key", KeyFiles.Purpose.PASSWORD_PEPPER, 0)
         assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(bad, KeyFiles.Purpose.PASSWORD_PEPPER, false, PasswordHasher.LEGACY_KID) }
     }
 
@@ -172,7 +172,7 @@ class CryptoTest {
 
     @Test
     fun `키 파일 검사 — 용도 · kid · 권한이 틀리면 막는다`() {
-        val f = TestKeyFiles.secret(dir, "audit-log-hmac.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
+        val f = TestKeyFiles.secret(dir, "audit-log-hmac-sha256.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
         assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.PASSWORD_PEPPER, false) }
         assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(f, KeyFiles.Purpose.AUDIT_LOG_CHAIN, true) }
         assertThrows<KeyFiles.KeyFileException> { KeyFiles.readSecret(dir.resolve("none.key"), KeyFiles.Purpose.AUDIT_LOG_CHAIN, false) }
@@ -182,7 +182,7 @@ class CryptoTest {
 
     @Test
     fun `백업 파일 — 풀면 같고, 바뀐 파일은 결과를 남기지 않는다`() {
-        val key = KeyFiles.readSecret(TestKeyFiles.secret(dir, "db-backup-aes-1.key", KeyFiles.Purpose.DB_BACKUP, 1), KeyFiles.Purpose.DB_BACKUP, true)
+        val key = KeyFiles.readSecret(TestKeyFiles.secret(dir, "db-backup-aes-256-kid1.key", KeyFiles.Purpose.DB_BACKUP, 1), KeyFiles.Purpose.DB_BACKUP, true)
         val src = dir.resolve("db")
         Files.write(src, Randoms.bytes(200_000))
         val enc = dir.resolve("db.enc")
