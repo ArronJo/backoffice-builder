@@ -14,6 +14,7 @@
 
 ### 2026-12-17
 
+- 수정: `gradle/verification-metadata.xml` 에 빠져 있던 빌드 도구용 부모 pom · bom 7개의 sha256 을 넣었다(guava-parent 33.7.1-jre · jackson-base 2.22.3 · jackson-dataformats-text 2.22.1 · 2.22.3 · junit-bom 5.10.1 · kotlinx-coroutines-bom 1.6.4 · 1.8.0). 캐시 없이 `check` 를 돌리면 의존성 확인에서 멈췄다. 값은 Maven Central 원본을 받아 계산한 sha256 과 같다.
 - 보안: 업무 서버에서 옛 HMAC-SHA256 페퍼(kid 1)를 설정에서 빼고 키 파일을 지웠다. 그 페퍼로 남은 계정은 로그인이 거절되고 관리자 비밀번호 초기화로 옮긴다 (`docs/10. 암호화/04. 비밀번호 해시.md` §4-8-1).
 - 변경: **시스템 설정 화면에서는 왼쪽에 업무 메뉴 대신 시스템 메뉴가 나온다** — 계정 정책 · 회원 가입 · IP 차단 · 업로드 파일 형식을 메뉴로 하나씩 연다(주소 `/system-settings/<메뉴>`, `/system-settings` 는 계정 정책). 생성 경로가 `system-settings/[[...menu]]/page.tsx` 로 바뀌었다 — 업무 프로젝트는 `./gradlew :server:generate` 로 다시 만든다 (`docs/16. 화면.md` §1-38-2).
 - 추가: **첨부로 올릴 수 있는 형식을 늘리고, 시스템 설정에서 형식마다 켜고 끌 수 있게 했다** (전: jpg · png · pdf · xlsx · docx · pptx 6가지만).
