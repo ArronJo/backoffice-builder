@@ -1,13 +1,13 @@
 // 비밀번호 봉투 — 화면의 암호화 코드는 이 파일에만 둔다 (docs/03. 로그인.md §5-10, API.md §2-4).
-// ML-KEM-768 은 @noble/post-quantum 으로 한다. Web Crypto 의 ML-KEM 은 쓰지 않는다 (§5-9).
+// ML-KEM-1024 는 @noble/post-quantum 으로 한다. Web Crypto 의 ML-KEM 은 쓰지 않는다 (§5-9).
 // AES-256-GCM 은 Web Crypto 로 한다 — 브라우저가 검증해 온 구현이다. Web Crypto 의 ML-KEM 이 정식 기능이 되면 이 파일만 바꾼다.
-import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
+import { ml_kem1024 } from '@noble/post-quantum/ml-kem.js';
 
-/** 봉투 — 모두 base64url(패딩 없음). kem = ML-KEM-768 암호문(1088바이트), iv = 12바이트, data = 암호문 + 태그(128비트) */
+/** 봉투 — 모두 base64url(패딩 없음). kem = ML-KEM-1024 암호문(1568바이트), iv = 12바이트, data = 암호문 + 태그(128비트) */
 export type Sealed = { kem: string; iv: string; data: string };
 
-/** 서버가 내려준 캡슐화 키 길이 — ML-KEM-768 (FIPS 203) */
-const ENCAPSULATION_KEY_BYTES = 1184;
+/** 서버가 내려준 캡슐화 키 길이 — ML-KEM-1024 (FIPS 203, 2026-12-17 768 에서 올림) */
+const ENCAPSULATION_KEY_BYTES = 1568;
 const IV_BYTES = 12;
 const TAG_BITS = 128;
 
@@ -37,7 +37,7 @@ export function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
 export async function seal(encapsulationKey: string, aad: string, plain: string): Promise<Sealed> {
   const ek = fromBase64Url(encapsulationKey);
   if (ek.length !== ENCAPSULATION_KEY_BYTES) throw new Error('캡슐화 키 길이가 맞지 않습니다.');
-  const { cipherText, sharedSecret } = ml_kem768.encapsulate(ek);
+  const { cipherText, sharedSecret } = ml_kem1024.encapsulate(ek);
   const secret = new Uint8Array(sharedSecret);
   try {
     const key = await crypto.subtle.importKey('raw', secret, { name: 'AES-GCM' }, false, ['encrypt']);

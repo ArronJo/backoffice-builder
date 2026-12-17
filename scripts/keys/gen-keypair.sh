@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 양자내성 공개키 쌍(ML-KEM-768 · ML-DSA-65)을 만들어 파일에 쓰거나 표준출력으로 내보낸다.
+# 양자내성 공개키 쌍(ML-KEM-1024 · ML-DSA-65)을 만들어 파일에 쓰거나 표준출력으로 내보낸다.
 #
 # 사용법: gen-keypair.sh <kem|dsa> [출력 경로 접두어]
 #   예) gen-keypair.sh dsa keys/sign        → keys/sign.key (서명 키) · keys/sign.pub (검증 키)
@@ -35,7 +35,7 @@ prefix=${2:-} # 비어 있으면 표준출력
 
 case "$type" in
   kem)
-    alg=ML-KEM-768
+    alg=ML-KEM-1024
     std="FIPS 203"
     purpose_id=key-exchange
     purpose="키 교환"

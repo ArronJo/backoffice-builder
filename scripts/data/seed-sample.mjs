@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 샘플 데이터를 넣는다 — 고객 관리 · 게시판 · BO 공지 · 서비스 공지 · 서비스 차단(먼 미래 예약) · 사용자(잠김 상태별). 설명: scripts/00. README.md 10번
-// 떠 있는 서버의 API 로 넣는다 — 화면과 같은 로그인(ML-KEM-768 봉투) · 같은 검증 · 같은 암호화를 거치고, 넣은 기록은 감사 로그에 남는다.
+// 떠 있는 서버의 API 로 넣는다 — 화면과 같은 로그인(ML-KEM-1024 봉투) · 같은 검증 · 같은 암호화를 거치고, 넣은 기록은 감사 로그에 남는다.
 // DB 를 직접 만지지 않는다. 비밀번호는 실행할 때 화면에 보이지 않게 묻는다 — 인자 · 환경변수로 받지 않는다.
 // 고객의 개인정보는 실제 사람과 겹치지 않는 가짜 값이다: 주민등록번호는 있을 수 없는 13월, 휴대폰은 010-0000 국번.
 // 사용: node scripts/data/seed-sample.mjs [--url http://127.0.0.1:3200] [--only customer,board,bo-notice,service-notice,service-block,users]
@@ -53,14 +53,14 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-// ---- 봉투 — 화면(core/libs/fe/src/crypto.ts)과 같은 방식: ML-KEM-768 로 감싼 비밀값을 AES-256-GCM 키로, AAD = API 경로 ----
+// ---- 봉투 — 화면(core/libs/fe/src/crypto.ts)과 같은 방식: ML-KEM-1024 로 감싼 비밀값을 AES-256-GCM 키로, AAD = API 경로 ----
 const KEM = join(ROOT, 'server/fe/node_modules/@noble/post-quantum/ml-kem.js');
 if (!existsSync(KEM)) fail('@noble/post-quantum 이 설치되어 있지 않습니다', '(cd server/fe && npm install --no-audit --no-fund) 를 먼저 실행하세요');
-const { ml_kem768 } = await import(pathToFileURL(KEM).href);
+const { ml_kem1024 } = await import(pathToFileURL(KEM).href);
 const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
 
 async function seal(ek64, aad, plain) {
-  const { cipherText, sharedSecret } = ml_kem768.encapsulate(new Uint8Array(Buffer.from(ek64, 'base64url')));
+  const { cipherText, sharedSecret } = ml_kem1024.encapsulate(new Uint8Array(Buffer.from(ek64, 'base64url')));
   try {
     const key = await crypto.subtle.importKey('raw', sharedSecret, { name: 'AES-GCM' }, false, ['encrypt']);
     const iv = crypto.getRandomValues(new Uint8Array(12));

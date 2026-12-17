@@ -53,7 +53,7 @@ class KeysConfig {
         val k = KeyFiles.readPem(Path.of(props.keys.kem), KeyFiles.Purpose.KEY_EXCHANGE, "PRIVATE KEY")
         val p = KeyFiles.readPem(Path.of(props.keys.kemPublic), KeyFiles.Purpose.KEY_EXCHANGE, "PUBLIC KEY")
         val kx = KeyExchange(k, p)
-        log.info("키 {} — ML-KEM-768 쌍 확인 통과 ({} · {})", KeyFiles.Purpose.KEY_EXCHANGE.value, props.keys.kem, props.keys.kemPublic)
+        log.info("키 {} — ML-KEM-1024 쌍 확인 통과 ({} · {})", KeyFiles.Purpose.KEY_EXCHANGE.value, props.keys.kem, props.keys.kemPublic)
         return kx
     }
 

@@ -17,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 시험용 브라우저 — 화면(@backoffice/fe)과 같은 방식으로 부른다: 1회용 번호를 받아 ML-KEM-768 봉투로 비밀번호를 보내고(docs/03. 로그인.md §5),
+ * 시험용 브라우저 — 화면(@backoffice/fe)과 같은 방식으로 부른다: 1회용 번호를 받아 ML-KEM-1024 봉투로 비밀번호를 보내고(docs/03. 로그인.md §5),
  * 세션 쿠키(`__Host-sid`, Secure 를 끈 구성이면 `sid` — docs/03. 로그인.md §6-11-1)를 들고 다닌다. 시험은 http 라 브라우저와 달리 Secure 쿠키를 손으로 싣는다.
  */
 class Browser(
@@ -162,13 +162,13 @@ class Browser(
         post("/api/auth/signup", mapOf("loginId" to values["loginId"].orEmpty(), "sealed" to seal("/api/auth/signup", values - "loginId")))
 
     companion object {
-        /** ML-KEM-768 SubjectPublicKeyInfo 의 앞부분 — 원래 키 1184바이트 앞에 붙는다 */
+        /** ML-KEM-1024 SubjectPublicKeyInfo 의 앞부분 — 원래 키 1568바이트 앞에 붙는다 */
         val SPKI_PREFIX: ByteArray =
             KeyPairGenerator
-                .getInstance("ML-KEM-768")
+                .getInstance("ML-KEM-1024")
                 .generateKeyPair()
                 .public.encoded
-                .let { it.copyOf(it.size - 1184) }
+                .let { it.copyOf(it.size - 1568) }
 
         private const val REPEAT_GAP_NANOS = 110_000_000L
 

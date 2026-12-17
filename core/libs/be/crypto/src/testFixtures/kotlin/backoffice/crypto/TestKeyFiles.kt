@@ -33,18 +33,18 @@ object TestKeyFiles {
         return write(dir.resolve(name), json)
     }
 
-    /** ML-KEM-768 쌍 — `<prefix>.key` · `<prefix>.pub` */
+    /** ML-KEM-1024 쌍 — `<prefix>.key` · `<prefix>.pub` */
     fun kemPair(
         dir: Path,
         prefix: String,
     ): Pair<Path, Path> {
-        val kp = KeyPairGenerator.getInstance("ML-KEM-768").generateKeyPair()
+        val kp = KeyPairGenerator.getInstance("ML-KEM-1024").generateKeyPair()
 
         fun pem(
             type: String,
             keyType: String,
             der: ByteArray,
-        ) = "Algorithm: ML-KEM-768\nStandard: FIPS 203\nPurpose: key-exchange\nKey-Type: $keyType\nCreated: ${Instant.now()}\nTool: TestKeyFiles\n" +
+        ) = "Algorithm: ML-KEM-1024\nStandard: FIPS 203\nPurpose: key-exchange\nKey-Type: $keyType\nCreated: ${Instant.now()}\nTool: TestKeyFiles\n" +
             "-----BEGIN $type-----\n" + Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(der) + "\n-----END $type-----\n"
         return write(dir.resolve("$prefix.key"), pem("PRIVATE KEY", "decapsulation", kp.private.encoded)) to
             write(dir.resolve("$prefix.pub"), pem("PUBLIC KEY", "encapsulation", kp.public.encoded))

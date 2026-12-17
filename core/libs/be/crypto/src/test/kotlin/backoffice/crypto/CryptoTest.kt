@@ -150,11 +150,11 @@ class CryptoTest {
                 KeyFiles.readPem(k, KeyFiles.Purpose.KEY_EXCHANGE, "PRIVATE KEY"),
                 KeyFiles.readPem(p, KeyFiles.Purpose.KEY_EXCHANGE, "PUBLIC KEY"),
             )
-        // 화면 쪽 — 원래 키 1184바이트를 SubjectPublicKeyInfo 로 감싸 JDK 로 캡슐화한다
+        // 화면 쪽 — 원래 키 1568바이트를 SubjectPublicKeyInfo 로 감싸 JDK 로 캡슐화한다
         val raw = Base64.getUrlDecoder().decode(kx.encapsulationKey)
-        assertEquals(1184, raw.size)
+        assertEquals(1568, raw.size)
         val spki = KeyFiles.readPem(p, KeyFiles.Purpose.KEY_EXCHANGE, "PUBLIC KEY").der
-        assertArrayEquals(raw, spki.copyOfRange(spki.size - 1184, spki.size))
+        assertArrayEquals(raw, spki.copyOfRange(spki.size - 1568, spki.size))
         val pub = KeyFactory.getInstance("ML-KEM").generatePublic(X509EncodedKeySpec(spki))
         val enc = KEM.getInstance("ML-KEM").newEncapsulator(pub).encapsulate()
         val iv = Randoms.bytes(12)

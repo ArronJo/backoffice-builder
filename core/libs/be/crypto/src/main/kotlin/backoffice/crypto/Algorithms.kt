@@ -29,7 +29,7 @@ enum class CryptoAlgorithm(
     AES_256_GCM("AES-256-GCM", "AES", "ae", "256", "gcm", listOf("encrypt", "decrypt"), "개인정보 암호화 · DB 백업 암호화 · 업로드 파일 암호화", "AES/GCM/NoPadding", 5),
     HMAC_SHA256("HMAC-SHA256", "HMAC", "mac", null, null, listOf("tag", "verify"), "감사 로그 체인 · 비밀번호 페퍼", "HmacSHA256", null),
     ARGON2ID("Argon2id", "Argon2", "kdf", null, null, listOf("keyderive"), "비밀번호 저장", "Argon2id", null),
-    ML_KEM_768("ML-KEM-768", "ML-KEM", "kem", "768", null, listOf("keygen", "decapsulate"), "로그인 키 교환", "ML-KEM", 3),
+    ML_KEM_1024("ML-KEM-1024", "ML-KEM", "kem", "1024", null, listOf("keygen", "decapsulate"), "로그인 키 교환", "ML-KEM-1024", 5),
     SHA_256("SHA-256", "SHA-2", "hash", "256", null, listOf("digest"), "세션 번호 · 1회 권한 해시", "SHA-256", 2),
 }
 
@@ -42,11 +42,11 @@ object Algorithms {
      */
     fun providers(): Map<String, List<String>> {
         // KEM 은 키를 받을 때 공급자를 고른다 — 키 없이는 이 JDK 에서 그 서비스를 가장 먼저 내놓는 공급자(KEM.getInstance 가 고르는 순서)를 본다
-        val kem = Security.getProviders("KEM.${CryptoAlgorithm.ML_KEM_768.jca}")?.firstOrNull()
+        val kem = Security.getProviders("KEM.${CryptoAlgorithm.ML_KEM_1024.jca}")?.firstOrNull()
         return listOf(
             CryptoAlgorithm.AES_256_GCM to Cipher.getInstance(CryptoAlgorithm.AES_256_GCM.jca).provider.let { "${it.name} ${it.versionStr}" },
             CryptoAlgorithm.HMAC_SHA256 to Mac.getInstance(CryptoAlgorithm.HMAC_SHA256.jca).provider.let { "${it.name} ${it.versionStr}" },
-            CryptoAlgorithm.ML_KEM_768 to (kem?.let { "${it.name} ${it.versionStr}" } ?: "확인 불가"),
+            CryptoAlgorithm.ML_KEM_1024 to (kem?.let { "${it.name} ${it.versionStr}" } ?: "확인 불가"),
             CryptoAlgorithm.SHA_256 to MessageDigest.getInstance(CryptoAlgorithm.SHA_256.jca).provider.let { "${it.name} ${it.versionStr}" },
         ).groupBy({ it.second }, { it.first.algorithmName })
     }

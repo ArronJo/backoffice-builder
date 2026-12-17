@@ -20,8 +20,8 @@
 
 | 번호 | 내용 |
 |---|---|
-| 2-1 | `POST /api/auth/nonce` → `{nonce, encapsulationKey, expiresIn}` — `encapsulationKey` 는 ML-KEM-768 캡슐화 키 1184바이트의 base64url(패딩 없음) |
-| 2-2 | 봉투 `sealed = {kem, iv, data}` (모두 base64url 패딩 없음) — `@noble/post-quantum` 의 `ml_kem768.encapsulate(ek)` → `{cipherText(kem 1088B), sharedSecret(32B)}`. sharedSecret 을 AES-256-GCM 키로 Web Crypto 에 넣고 iv 12바이트 난수, 태그 128비트, **AAD = 부르는 API 경로의 UTF-8** (예: `/api/auth/login`) |
+| 2-1 | `POST /api/auth/nonce` → `{nonce, encapsulationKey, expiresIn}` — `encapsulationKey` 는 ML-KEM-1024 캡슐화 키 1568바이트의 base64url(패딩 없음) |
+| 2-2 | 봉투 `sealed = {kem, iv, data}` (모두 base64url 패딩 없음) — `@noble/post-quantum` 의 `ml_kem1024.encapsulate(ek)` → `{cipherText(kem 1568B), sharedSecret(32B)}`. sharedSecret 을 AES-256-GCM 키로 Web Crypto 에 넣고 iv 12바이트 난수, 태그 128비트, **AAD = 부르는 API 경로의 UTF-8** (예: `/api/auth/login`) |
 | 2-3 | 봉투 안 평문 = JSON `{...값들, "nonce": "<2-1 의 nonce>"}`. 봉투마다 번호를 새로 받는다 (1분, 1회) |
 | 2-4 | 암호화 코드는 한 파일에 모은다 (docs/03 §5-10). Web Crypto 의 ML-KEM 은 쓰지 않는다 (§5-9) |
 

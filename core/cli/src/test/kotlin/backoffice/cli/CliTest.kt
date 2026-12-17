@@ -255,9 +255,9 @@ class CliTest {
         val out = dir.resolve("cbom.json")
         assertEquals(0, run(listOf("cbom", out.toString())))
         val text = Files.readString(out)
-        assertTrue("ML-KEM-768" in text && "\"cryptographic-asset\"" in text)
-        // NIST 양자내성 등급 — ML-KEM-768 은 3, AES-256-GCM 은 5
-        assertTrue("\"nistQuantumSecurityLevel\" : 3" in text && "\"nistQuantumSecurityLevel\" : 5" in text, text)
+        assertTrue("ML-KEM-1024" in text && "\"cryptographic-asset\"" in text)
+        // NIST 양자내성 등급 — ML-KEM-1024 · AES-256-GCM 은 5, SHA-256 은 2
+        assertTrue("\"nistQuantumSecurityLevel\" : 5" in text && "\"nistQuantumSecurityLevel\" : 2" in text, text)
     }
 
     @Test
