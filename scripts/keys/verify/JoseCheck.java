@@ -44,14 +44,14 @@ public class JoseCheck {
 
     OctetSequenceKey algTampered = tamper(h, "alg", "HS512");
     OctetSequenceKey opsTampered = tamper(h, "key_ops", List.of("encrypt"));
-    System.out.println("[2 직접 사용] 원본 HMAC 키, HS256 서명: " + sign(h, JWSAlgorithm.HS256));
-    System.out.println("[2 직접 사용] alg 를 HS512 로 바꾼 키, HS256 서명: " + sign(algTampered, JWSAlgorithm.HS256));
-    System.out.println("[2 직접 사용] key_ops 를 [encrypt] 로 바꾼 키, HS256 서명: " + sign(opsTampered, JWSAlgorithm.HS256));
-    System.out.println("[2 직접 사용] 원본 키(256비트), HS512 서명: " + sign(h, JWSAlgorithm.HS512));
+    System.out.println("[2 직접 사용] 원본 HMAC 키, HS384 서명: " + sign(h, JWSAlgorithm.HS384));
+    System.out.println("[2 직접 사용] alg 를 HS512 로 바꾼 키, HS384 서명: " + sign(algTampered, JWSAlgorithm.HS384));
+    System.out.println("[2 직접 사용] key_ops 를 [encrypt] 로 바꾼 키, HS384 서명: " + sign(opsTampered, JWSAlgorithm.HS384));
+    System.out.println("[2 직접 사용] 원본 키(384비트), HS512 서명: " + sign(h, JWSAlgorithm.HS512));
 
-    System.out.println("[3 키 선택기] 원본 키, HS256: " + select(h, JWSAlgorithm.HS256));
-    System.out.println("[3 키 선택기] alg 를 바꾼 키, HS256: " + select(algTampered, JWSAlgorithm.HS256));
-    System.out.println("[3 키 선택기] key_ops 를 바꾼 키, HS256: " + select(opsTampered, JWSAlgorithm.HS256));
+    System.out.println("[3 키 선택기] 원본 키, HS384: " + select(h, JWSAlgorithm.HS384));
+    System.out.println("[3 키 선택기] alg 를 바꾼 키, HS384: " + select(algTampered, JWSAlgorithm.HS384));
+    System.out.println("[3 키 선택기] key_ops 를 바꾼 키, HS384: " + select(opsTampered, JWSAlgorithm.HS384));
 
     JWEObject o = new JWEObject(new JWEHeader(JWEAlgorithm.DIR, EncryptionMethod.A256GCM), new Payload("pii"));
     o.encrypt(new DirectEncrypter(a));

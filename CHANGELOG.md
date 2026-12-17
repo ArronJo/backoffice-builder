@@ -14,6 +14,8 @@
 
 ### 2026-12-17
 
+- 수정: `scripts/keys/verify/JoseCheck.java` 를 HS384 로 바꿔 새 384비트 HMAC 키로 nimbus-jose-jwt 10.10 호환을 다시 확인했다 — 결론은 옛 기록과 같다 (`docs/10. 암호화/06. 키 발급.md` §3-5).
+- 문서: ML-KEM-768 옛 키를 지웠으므로 1024 전 판으로 되돌리는 법을 "768 키를 새로 만든다" 로 고쳤다 (`docs/10. 암호화/05. 공개키 암호.md` §4-5).
 - 보안: **해시 계열을 NSA CNSA 2.0 에 맞췄다 — HMAC-SHA256 → HMAC-SHA384, SHA-256 → SHA-384.** Argon2id · 난수 생성기는 CNSA 2.0 표에 없어 그대로 둔다.
   - 감사 로그 체인: 새 줄은 HMAC-SHA384(키 `audit-log-hmac-sha384.key`, 384비트, 16진수 96자). 옛 줄(64자)은 `backoffice.keys.hmac-legacy` 의 옛 키로 확인만 하고, 96자 줄 뒤의 64자 줄은 어긋난 것으로 본다. `scripts/check/verify-audit-chain.py` 는 옛 키를 셋째 인자로 받는다.
   - 비밀번호 페퍼: 새 해시는 HMAC-SHA384 페퍼(kid 2). 옛 페퍼는 `backoffice.keys.pepper-legacy` 로 확인만 하고 로그인에 성공하면 다시 해시한다.
