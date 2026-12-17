@@ -78,9 +78,9 @@ class ChainChecks(
         var firstBad: Long? = null
         val rows =
             jdbc
-                .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result FROM bo_audit_chain ORDER BY seq")
+                .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result, kid FROM bo_audit_chain ORDER BY seq")
                 .query { rs, _ ->
-                    val row = AuditChainHasher.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4))
+                    val row = AuditChainHasher.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(9)?.let { (it as Number).toInt() })
                     val n = json.readTree(row.record)
                     val copiesOk =
                         n.path("occurredAt").asString() == rs.getString(5) && n.path("actor").asString() == rs.getString(6) &&

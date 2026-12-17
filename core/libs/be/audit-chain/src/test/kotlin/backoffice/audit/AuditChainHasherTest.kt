@@ -16,7 +16,12 @@ import org.junit.jupiter.api.assertThrows
  */
 class AuditChainHasherTest {
     private val legacyKey = Hmac.of(ByteArray(32) { it.toByte() }, CryptoAlgorithm.HMAC_SHA256)
-    private val h = AuditChainHasher(Hmac.of(ByteArray(48) { it.toByte() }), legacyKey)
+    private val key2 = Hmac.of(ByteArray(48) { it.toByte() })
+    private val h = AuditChainHasher(mapOf(1 to legacyKey, 2 to key2), activeKid = 2)
+
+    /** 키를 바꾼 뒤 — kid 3 (다른 값) 을 새 키로 */
+    private val key3 = Hmac.of(ByteArray(48) { (it + 100).toByte() })
+    private val rotated = AuditChainHasher(mapOf(1 to legacyKey, 2 to key2, 3 to key3), activeKid = 3)
     private val r1 =
         """{"action":"LOGIN","actor":"admin01","occurredAt":"2026-10-27T01:03:21Z","method":"POST","request":{"password":"<비밀번호>"},"result":"SUCCESS"}"""
     private val r2 =
@@ -58,7 +63,7 @@ class AuditChainHasherTest {
         assertEquals(96, next.length)
         assertNull(h.firstBroken(rows.asSequence(), setOf(AuditChainHasher.GENESIS)))
         // 옛 키가 없으면 옛 줄을 확인할 수 없다
-        assertEquals(1L, AuditChainHasher(Hmac.of(ByteArray(48) { it.toByte() })).firstBroken(rows.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        assertEquals(1L, AuditChainHasher(mapOf(2 to key2), activeKid = 2).firstBroken(rows.asSequence(), setOf(AuditChainHasher.GENESIS)))
     }
 
     @Test
@@ -70,10 +75,58 @@ class AuditChainHasherTest {
 
     @Test
     fun `대기 표의 rowMac — 새 값과 배포 전에 쌓인 옛 값을 모두 확인하고, 고친 레코드는 거절한다`() {
-        assertTrue(h.rowMatches(r1, h.rowMac(r1)))
-        assertTrue(h.rowMatches(r1, "fa202a8c66f5613dfd49e6d93f5706892e2f3277d61e8faaaad970dce5f60a87"))
-        assertFalse(h.rowMatches(r2, h.rowMac(r1)))
-        assertFalse(h.rowMatches(r1, "abc"))
+        assertTrue(h.rowMatches(r1, h.rowMac(r1), 2))
+        assertTrue(h.rowMatches(r1, h.rowMac(r1), null))
+        assertTrue(h.rowMatches(r1, "fa202a8c66f5613dfd49e6d93f5706892e2f3277d61e8faaaad970dce5f60a87", null))
+        assertFalse(h.rowMatches(r2, h.rowMac(r1), 2))
+        assertFalse(h.rowMatches(r1, "abc", null))
+        // 키를 바꾸기 전에 쌓인 대기 줄은 그 kid 로 확인한다
+        assertTrue(rotated.rowMatches(r1, h.rowMac(r1), 2))
+        assertFalse(rotated.rowMatches(r1, h.rowMac(r1), 3))
+    }
+
+    @Test
+    fun `키를 바꾸면 그 뒤 줄은 새 kid 로 계산하고, 옛 줄은 적힌 kid 의 키로 확인한다`() {
+        val h3 = rotated.hash(hash2, r1)
+        val rows =
+            listOf(
+                AuditChainHasher.Row(1, r1, AuditChainHasher.GENESIS, legacy1),
+                AuditChainHasher.Row(2, r2, legacy1, legacy2),
+                AuditChainHasher.Row(3, r1, legacy2, h.hash(legacy2, r1), kid = 2),
+            )
+        assertNull(rotated.firstBroken(rows.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        val chain =
+            listOf(
+                AuditChainHasher.Row(1, r1, AuditChainHasher.GENESIS, hash1),
+                AuditChainHasher.Row(2, r2, hash1, hash2, kid = 2),
+                AuditChainHasher.Row(3, r1, hash2, h3, kid = 3),
+            )
+        assertEquals(3, rotated.activeKid)
+        assertNull(rotated.firstBroken(chain.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        // 옛 키(kid 2)를 빼면 그 줄을 확인할 수 없다
+        assertEquals(1L, AuditChainHasher(mapOf(3 to key3), activeKid = 3).firstBroken(chain.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        // 적힌 kid 를 다른 키로 바꾸면 어긋난다
+        assertEquals(3L, rotated.firstBroken(chain.mapIndexed { i, r -> if (i == 2) r.copy(kid = 2) else r }.asSequence(), setOf(AuditChainHasher.GENESIS)))
+    }
+
+    @Test
+    fun `kid 가 앞 줄보다 작은 줄은 어긋난 것으로 본다 — 옛 키로 되돌려 끼워 넣지 못한다`() {
+        val h3 = rotated.hash(hash1, r2)
+        val back = h.hash(h3, r1)
+        val rows =
+            listOf(
+                AuditChainHasher.Row(1, r1, AuditChainHasher.GENESIS, hash1, kid = 2),
+                AuditChainHasher.Row(2, r2, hash1, h3, kid = 3),
+                AuditChainHasher.Row(3, r1, h3, back, kid = 2),
+            )
+        assertEquals(3L, rotated.firstBroken(rows.asSequence(), setOf(AuditChainHasher.GENESIS)))
+    }
+
+    @Test
+    fun `설정 검사 — 지금 kid 의 키가 없거나 HMAC-SHA384 가 아니면 거절한다`() {
+        assertThrows<IllegalArgumentException> { AuditChainHasher(mapOf(2 to key2), activeKid = 3) }
+        assertThrows<IllegalArgumentException> { AuditChainHasher(mapOf(1 to legacyKey, 2 to key2), activeKid = 1) }
+        assertEquals("kid 1 HMAC-SHA256 · kid 2 HMAC-SHA384 active-kid=2", h.describe())
     }
 
     @Test

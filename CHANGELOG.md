@@ -14,6 +14,12 @@
 
 ### 2026-12-17
 
+- 변경: **감사 로그 키에 번호(kid)를 붙여 키를 바꿀 수 있게 했다** (전: "감사 로그 키는 바꾸지 않는다", 옛 · 새 줄을 해시 길이로만 가렸다).
+  - 체인 표 · 대기 표에 `kid` 칸을 더했다 (마이그레이션 V30, 더하기만). 새 줄에 계산한 키의 kid 를 적고, 옛 줄은 적힌 kid 의 키로 확인한다. kid 가 빈 V30 전 줄은 길이로 정한다.
+  - kid 는 줄을 따라 커지기만 한다 — 앞 줄보다 작으면 어긋난 것으로 본다 (옛 키로 되돌려 끼워 넣기 방지).
+  - 설정: `backoffice.keys.hmac` 은 키 파일 목록, `backoffice.keys.hmac-active-kid` 로 새 줄의 키를 정한다. `hmac-legacy` 도 목록이다. 키 파일 이름은 `audit-log-hmac-sha384-kid<N>.key`, `gen-secret-key.sh hmac` 은 `--kid` 가 필수다.
+  - `scripts/check/verify-audit-chain.py` 는 키 파일을 여러 개 받고 줄마다 kid 로 키를 고른다.
+  - **이미 배포한 곳**: `keys/` 의 감사 로그 키에 kid 를 더한 사본(`audit-log-hmac-sha256-kid1.key` · `audit-log-hmac-sha384-kid2.key`)을 두고 설정을 `hmac-active-kid=2` 로 바꾼다 (`server/be/src/main/resources/application.properties` 참고).
 - 수정: `scripts/keys/verify/JoseCheck.java` 를 HS384 로 바꿔 새 384비트 HMAC 키로 nimbus-jose-jwt 10.10 호환을 다시 확인했다 — 결론은 옛 기록과 같다 (`docs/10. 암호화/06. 키 발급.md` §3-5).
 - 문서: ML-KEM-768 옛 키를 지웠으므로 1024 전 판으로 되돌리는 법을 "768 키를 새로 만든다" 로 고쳤다 (`docs/10. 암호화/05. 공개키 암호.md` §4-5).
 - 보안: **해시 계열을 NSA CNSA 2.0 에 맞췄다 — HMAC-SHA256 → HMAC-SHA384, SHA-256 → SHA-384.** Argon2id · 난수 생성기는 CNSA 2.0 표에 없어 그대로 둔다.

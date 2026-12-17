@@ -179,8 +179,8 @@ class AuditWriter(
                 currentAction.remove()
             }
         jdbc
-            .sql("INSERT INTO bo_audit_outbox (record, row_mac, created_at) VALUES (?, ?, ${DbTime.NOW})")
-            .params(text, hasher.rowMac(text))
+            .sql("INSERT INTO bo_audit_outbox (record, row_mac, kid, created_at) VALUES (?, ?, ?, ${DbTime.NOW})")
+            .params(text, hasher.rowMac(text), hasher.activeKid)
             .update()
     }
 

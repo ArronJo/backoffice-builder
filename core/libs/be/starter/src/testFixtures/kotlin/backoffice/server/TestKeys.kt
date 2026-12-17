@@ -21,7 +21,7 @@ object TestKeys {
     ): Path {
         val dir = Files.createTempDirectory("bo-keys")
         val aes = TestKeyFiles.secret(dir, "personal-data-aes-256-kid1.key", KeyFiles.Purpose.PERSONAL_DATA, 1)
-        val hmac = TestKeyFiles.secret(dir, "audit-log-hmac-sha384.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN)
+        val hmac = TestKeyFiles.secret(dir, "audit-log-hmac-sha384-kid1.key", KeyFiles.Purpose.AUDIT_LOG_CHAIN, 1)
         val pepper = TestKeyFiles.secret(dir, "password-pepper-hmac-sha384.key", KeyFiles.Purpose.PASSWORD_PEPPER)
         val peppers = listOf(pepper) + extraPepperKids.map { TestKeyFiles.secret(dir, "pepper-$it.key", KeyFiles.Purpose.PASSWORD_PEPPER, it) }
         val backup = TestKeyFiles.secret(dir, "db-backup-aes-256-kid1.key", KeyFiles.Purpose.DB_BACKUP, 1)
@@ -30,6 +30,7 @@ object TestKeys {
         r.add("backoffice.keys.aes.files") { aes.toString() }
         r.add("backoffice.keys.aes.active-kid") { "1" }
         r.add("backoffice.keys.hmac") { hmac.toString() }
+        r.add("backoffice.keys.hmac-active-kid") { "1" }
         r.add("backoffice.keys.pepper") { peppers.joinToString(",") }
         r.add("backoffice.keys.pepper-active-kid") { pepperActiveKid.toString() }
         // 옛 HMAC-SHA256 키(확인 전용)는 시험에서 비운다 — 업무 서버 설정의 ../keys 경로를 읽지 않게

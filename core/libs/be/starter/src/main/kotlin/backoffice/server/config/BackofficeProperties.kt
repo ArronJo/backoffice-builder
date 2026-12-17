@@ -51,10 +51,11 @@ data class BackofficeProperties(
     /** 키 파일 경로 (docs/10. 암호화/08. 키 사용.md §1-8) */
     data class Keys(
         val aes: Aes = Aes(),
-        /** 감사 로그 체인 키 — HMAC-SHA384 · 384비트 (CNSA 2.0, 2026-12-17) */
-        val hmac: String = "keys/audit-log-hmac-sha384.key",
-        /** 2026-12-17 전의 체인 줄을 확인할 옛 HMAC-SHA256 키 — 그 전 줄이 없으면 비워 둔다 */
-        val hmacLegacy: String? = null,
+        /** 감사 로그 체인 키 — HMAC-SHA384 · 384비트 (CNSA 2.0), 파일마다 kid 필수. 새 줄은 [hmacActiveKid] 로 계산한다 (docs/10. 암호화/03. 해시.md §3) */
+        val hmac: List<String> = listOf("keys/audit-log-hmac-sha384-kid1.key"),
+        val hmacActiveKid: Int = 1,
+        /** 2026-12-17 전의 체인 줄을 확인할 옛 HMAC-SHA256 키 — 확인만. kid 가 없으면 kid 1. 그 전 줄이 없으면 비워 둔다 */
+        val hmacLegacy: List<String> = emptyList(),
         /** 페퍼 — HMAC-SHA384 · 384비트. 새 해시는 [pepperActiveKid] 로 만든다 */
         val pepper: List<String> = listOf("keys/password-pepper-hmac-sha384.key"),
         val pepperActiveKid: Int = 1,

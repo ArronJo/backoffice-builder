@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # 감사 로그 체인을 서버 코드 없이 다시 계산해 본다 — 설명: scripts/00. README.md, 계산식: docs/09. 감사 로그/02. 레코드.md §4-10
-#   hash = HMAC-SHA384(키, prevHash ‖ 레코드 UTF-8 바이트) — 16진수 96자 (CNSA 2.0, 2026-12-17)
-#   2026-12-17 전의 줄은 HMAC-SHA256 — 16진수 64자. 옛 키를 셋째 인자로 주면 함께 확인한다
-#   첫 줄 prevHash = "0" 64개 (docs/09. 감사 로그/01. 요구사항.md §1-6). 384 줄이 나온 뒤의 256 줄은 어긋난 것으로 본다
+#   hash = HMAC(키, prevHash ‖ 레코드 UTF-8 바이트). 키는 줄의 kid 칸으로 고른다 (docs/10. 암호화/03. 해시.md §3)
+#     HMAC-SHA384 키(384비트, kid 필수) — 16진수 96자 · 옛 HMAC-SHA256 키(256비트, kid 없으면 1) — 16진수 64자
+#   kid 칸이 비었으면(V30 전 줄) 길이로 정한다: 64자 = HMAC-SHA256 키, 96자 = 가장 작은 HMAC-SHA384 kid — 서버(AuditChainHasher.kidOf)와 같다
+#   kid 는 줄을 따라 커지기만 한다 — 앞 줄보다 작으면 어긋난 것으로 본다
+#   첫 줄 prevHash = "0" 64개 (docs/09. 감사 로그/01. 요구사항.md §1-6)
 # 파이썬 표준 라이브러리만 쓴다 (hmac · hashlib · sqlite3). DB 는 읽기 전용으로 연다. 키 값은 화면에 찍지 않는다.
 # 정리(5년)로 앞쪽 줄이 지워졌으면 첫 줄의 prevHash 는 0 64개가 아니다 — 그때는 이어짐만 본다.
-# 사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <HMAC-SHA384 키 파일(JWK)> [옛 HMAC-SHA256 키 파일(JWK)]
+# 사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <감사 로그 키 파일(JWK)> [키 파일 ...]
 # 종료코드: 0 모두 일치 · 1 어긋난 줄이 있다 · 2 사용법 틀림
 import base64
 import hashlib
@@ -14,54 +16,76 @@ import json
 import sqlite3
 import sys
 
-USAGE = "사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <HMAC-SHA384 키 파일> [옛 HMAC-SHA256 키 파일]"
+USAGE = "사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <감사 로그 키 파일> [키 파일 ...]"
+ALG = {48: ("HMAC-SHA384", hashlib.sha384), 32: ("HMAC-SHA256", hashlib.sha256)}
 
 
-def read_key(path, want_bytes, label):
-    jwk = json.load(open(path, encoding="utf-8"))
+def fail(msg, alt):
+    print(f"오류: {msg}", file=sys.stderr)
+    print(f"대안: {alt}", file=sys.stderr)
+    sys.exit(2)
+
+
+def read_key(path):
+    try:
+        jwk = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        fail(f"키 파일을 읽지 못했다 — {path} ({type(e).__name__})", "서버 설정 backoffice.keys.hmac · backoffice.keys.hmac-legacy 의 파일 경로를 확인하세요")
     if jwk.get("purpose") != "audit-log-chain":
-        print(f"오류: {label} 가 감사 로그 체인 키가 아니다 (purpose={jwk.get('purpose')}) — {path}", file=sys.stderr)
-        print("대안: 서버 설정 backoffice.keys.hmac(새 키) · backoffice.keys.hmac-legacy(옛 키)의 파일을 주세요", file=sys.stderr)
-        sys.exit(2)
+        fail(f"감사 로그 체인 키가 아니다 (purpose={jwk.get('purpose')}) — {path}", "서버 설정 backoffice.keys.hmac · backoffice.keys.hmac-legacy 의 파일을 주세요")
     key = base64.urlsafe_b64decode(jwk["k"] + "=" * (-len(jwk["k"]) % 4))
-    if len(key) != want_bytes:
-        print(f"오류: {label} 의 길이가 {len(key) * 8}비트다 (기대 {want_bytes * 8}비트) — {path}", file=sys.stderr)
-        print("대안: 둘째 인자는 HMAC-SHA384 키(384비트), 셋째 인자는 옛 HMAC-SHA256 키(256비트)입니다", file=sys.stderr)
-        sys.exit(2)
-    return key
+    if len(key) not in ALG:
+        fail(f"키 길이가 {len(key) * 8}비트다 (384 또는 옛 256 이어야 한다) — {path}", "감사 로그 키 파일인지 확인하세요")
+    kid = jwk.get("kid")
+    if kid is None:
+        if len(key) == 48:
+            fail(f"HMAC-SHA384 키에 kid 가 없다 — {path}", "서버가 읽는 키 파일(backoffice.keys.hmac)을 주세요. kid 없는 파일로는 서버도 기동하지 않습니다")
+        kid = "1"
+    return int(kid), key
 
 
-def main(db, key_file, legacy_file=None):
-    keys = {96: (read_key(key_file, 48, "새 키"), hashlib.sha384)}
-    if legacy_file:
-        keys[64] = (read_key(legacy_file, 32, "옛 키"), hashlib.sha256)
+def main(db, *key_files):
+    keys = {}
+    for f in key_files:
+        kid, key = read_key(f)
+        if kid in keys:
+            fail(f"kid {kid} 의 키를 두 번 받았다 — {f}", "kid 마다 키 파일 하나씩 주세요")
+        keys[kid] = key
+    sha384 = sorted(k for k, v in keys.items() if len(v) == 48)
+    legacy = [k for k, v in keys.items() if len(v) == 32]
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    rows = con.execute("SELECT seq, prev_hash, hash, record FROM bo_audit_chain ORDER BY seq").fetchall()
+    has_kid = any(c[1] == "kid" for c in con.execute("PRAGMA table_info(bo_audit_chain)"))
+    rows = con.execute(f"SELECT seq, prev_hash, hash, record, {'kid' if has_kid else 'NULL'} FROM bo_audit_chain ORDER BY seq").fetchall()
     if not rows:
         print("체인에 줄이 없다")
         return 0
     bad = []
     prev = rows[0][1]
-    upgraded = False
-    counts = {96: 0, 64: 0}
-    for seq, prev_hash, stored, record in rows:
+    last_kid = 0
+    counts = {}
+    for seq, prev_hash, stored, record, row_kid in rows:
         if prev_hash != prev:
             bad.append(f"{seq}: prevHash 가 앞 줄 hash 와 다르다")
-        k = keys.get(len(stored))
-        if k is None:
-            bad.append(f"{seq}: hash 가 {len(stored)}자다 — 확인할 키가 없다" + (" (옛 HMAC-SHA256 키를 셋째 인자로 주세요)" if len(stored) == 64 else ""))
+        kid = row_kid
+        if kid is None:
+            if len(stored) == 96 and sha384:
+                kid = sha384[0]
+            elif len(stored) == 64 and legacy:
+                kid = legacy[0]
+        key = keys.get(kid)
+        if key is None or len(key) * 2 != len(stored):
+            bad.append(f"{seq}: 확인할 키가 없다 (kid={kid}, hash {len(stored)}자) — 그 kid 의 키 파일을 인자로 주세요")
         else:
-            counts[len(stored)] += 1
-            if len(stored) == 96:
-                upgraded = True
-            elif upgraded:
-                bad.append(f"{seq}: HMAC-SHA384 줄 뒤의 HMAC-SHA256 줄이다 — 옛 방식으로 되돌린 줄")
-            mac = hmac.new(k[0], (prev_hash + record).encode("utf-8"), k[1]).hexdigest()
-            if mac != stored:
+            name, fn = ALG[len(key)]
+            counts[(kid, name)] = counts.get((kid, name), 0) + 1
+            if kid < last_kid:
+                bad.append(f"{seq}: kid {kid} 가 앞 줄의 kid {last_kid} 보다 작다 — 옛 키로 되돌린 줄")
+            if hmac.new(key, (prev_hash + record).encode("utf-8"), fn).hexdigest() != stored:
                 bad.append(f"{seq}: 다시 계산한 hash 가 저장값과 다르다")
+            last_kid = max(last_kid, kid)
         prev = stored
     print(f"첫 줄 seq {rows[0][0]} — prevHash 가 0 64개: {rows[0][1] == '0' * 64}")
-    print(f"HMAC-SHA384 줄 {counts[96]}개 · HMAC-SHA256(옛) 줄 {counts[64]}개")
+    print(" · ".join(f"kid {k} {n} 줄 {c}개" for (k, n), c in sorted(counts.items())))
     print(f"줄 {len(rows)}개 중 어긋난 것 {len(bad)}개")
     for b in bad[:20]:
         print("  " + b)
@@ -69,7 +93,8 @@ def main(db, key_file, legacy_file=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (3, 4):
+    if len(sys.argv) < 3:
         print(USAGE, file=sys.stderr)
+        print("대안: 서버 설정 backoffice.keys.hmac · backoffice.keys.hmac-legacy 의 키 파일을 모두 주세요", file=sys.stderr)
         sys.exit(2)
     sys.exit(main(*sys.argv[1:]))

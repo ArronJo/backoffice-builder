@@ -449,13 +449,17 @@ class PolicyTest {
         val head = jdbc.sql("SELECT MIN(seq) FROM bo_audit_chain").query(Long::class.java).single()
         val saved =
             jdbc
-                .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result, chained_at FROM bo_audit_chain WHERE seq = ?")
+                .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result, chained_at, kid FROM bo_audit_chain WHERE seq = ?")
                 .param(head)
-                .query { rs, _ -> (1..9).map { rs.getObject(it) } }
+                .query { rs, _ -> (1..10).map { rs.getObject(it) } }
                 .single()
         jdbc.sql("DELETE FROM bo_audit_chain WHERE seq = ?").param(head).update()
         assertFalse(checks.verify().ok)
-        jdbc.sql("INSERT INTO bo_audit_chain VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").params(saved).update()
+        jdbc
+            .sql(
+                "INSERT INTO bo_audit_chain (seq, record, prev_hash, hash, occurred_at, actor, action, result, chained_at, kid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ).params(saved)
+            .update()
         assertTrue(checks.verify().ok)
 
         val seq = jdbc.sql("SELECT seq FROM bo_audit_chain WHERE action = 'OLD'").query(Long::class.java).single()

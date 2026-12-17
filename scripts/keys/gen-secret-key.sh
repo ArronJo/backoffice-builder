@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # 비밀키(AES 키 · HMAC 키 · 비밀번호 페퍼)를 무작위로 만들어 파일에 쓰거나 표준출력으로 내보낸다.
 #
-# 사용법: gen-secret-key.sh <aes|backup|upload> --kid <1~65535> [출력 파일]
+# 사용법: gen-secret-key.sh <aes|backup|upload|hmac> --kid <1~65535> [출력 파일]
 #         gen-secret-key.sh pepper [--kid <1~65535>] [출력 파일]
-#         gen-secret-key.sh hmac [출력 파일]
 #         gen-secret-key.sh service [출력 파일]  — 서비스 서버 간 API 서명 키 (keys/service-api-hmac-sha384.key)
 #   예) gen-secret-key.sh aes --kid 1 keys/personal-data-aes-256-kid1.key → 파일에 쓴다. 키 값은 화면에 찍지 않는다
-#   예) gen-secret-key.sh hmac | <받을 프로그램> → 키 파일 내용을 표준출력으로, 요약은 표준에러로 낸다
+#   예) gen-secret-key.sh hmac --kid 1 | <받을 프로그램> → 키 파일 내용을 표준출력으로, 요약은 표준에러로 낸다
 #                                                 표준출력이 터미널 · 일반 파일이면 거부한다 (lib/stdout-guard.sh)
 # 종료코드: 0 성공 · 1 오류 · 2 사용법 틀림
 #
@@ -18,7 +17,7 @@
 #   alg     "A256GCM" · "HS384" (RFC 7518 §5.1 · §3.1)
 #   key_ops 허용 연산 (RFC 7517 §4.3)
 #   k       키 값, base64url (RFC 7518 §6.4.1)
-#   kid     키 ID (RFC 7517 §4.5) — AES · 백업 키는 필수, 페퍼는 선택(없으면 서버가 kid 1 로 본다)
+#   kid     키 ID (RFC 7517 §4.5) — AES · 백업 · 감사 로그(hmac) 키는 필수, 페퍼는 선택(없으면 서버가 kid 1 로 본다)
 #           AES 는 저장값 앞 2바이트에 (docs/10. 암호화/02. 개인키 암호.md §2-6), 페퍼는 해시 앞 {p<kid>} 에 들어간다 (04. 비밀번호 해시.md §4-3)
 #   purpose · created · tool — 이 프로젝트가 붙인 멤버. 모르는 멤버는 무시해야 한다 (RFC 7517 §4)
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -30,9 +29,8 @@ set +o posix 2>/dev/null || true
 set -euo pipefail
 
 usage() {
-  echo "사용법: $0 <aes|backup|upload> --kid <1~65535> [출력 파일]" >&2
+  echo "사용법: $0 <aes|backup|upload|hmac> --kid <1~65535> [출력 파일]" >&2
   echo "        $0 pepper [--kid <1~65535>] [출력 파일]" >&2
-  echo "        $0 hmac [출력 파일]" >&2
   echo "        $0 service [출력 파일]" >&2
   exit 2
 }
@@ -52,14 +50,14 @@ out=${1:-} # 비어 있으면 표준출력
 # 키 ID — 바꾸는 키라 저장값이 어느 키로 만들어졌는지 알아야 한다.
 #   aes · backup : 필수
 #   pepper       : 선택. 없으면 서버가 kid 1 로 본다 — 페퍼를 바꿀 때 새 파일에 2 부터 붙인다 (docs/10. 암호화/04. 비밀번호 해시.md §4-3)
-#   hmac         : 갖지 않는다 — 바꾸지 않는 키 (docs/10. 암호화/03. 해시.md §3-1)
+#   hmac         : 필수 — 감사 로그 줄마다 kid 를 적어 어느 키로 확인할지 정한다. 바꿀 때 새 번호 (docs/10. 암호화/03. 해시.md §3)
 check_kid() {
   case "$kid" in
     '' | *[!0-9]* | 0*) usage ;; # 빈 값 · 숫자 아님 · 0 으로 시작
   esac
   [ "$kid" -le 65535 ] || usage
 }
-if [ "$type" = aes ] || [ "$type" = backup ] || [ "$type" = upload ]; then
+if [ "$type" = aes ] || [ "$type" = backup ] || [ "$type" = upload ] || [ "$type" = hmac ]; then
   check_kid
 elif [ "$type" = pepper ]; then
   [ -z "$kid" ] || check_kid

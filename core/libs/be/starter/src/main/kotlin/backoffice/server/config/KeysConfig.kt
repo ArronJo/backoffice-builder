@@ -23,24 +23,50 @@ import java.nio.file.Path
 class KeysConfig {
     private companion object {
         const val UPLOAD_USAGE_OFFSET = 0x10000
+
+        /** kid 가 없는 옛 HMAC-SHA256 감사 로그 키의 kid */
+        const val AUDIT_LEGACY_KID = 1
     }
 
     private val log = LoggerFactory.getLogger(KeysConfig::class.java)
 
+    /** 감사 로그 키는 여러 개 — kid 로 가린다. 새 줄은 hmac-active-kid 로 계산한다 (docs/10. 암호화/03. 해시.md §3) */
     @Bean
     fun auditChainHasher(props: BackofficeProperties): AuditChainHasher {
-        val f = KeyFiles.readSecret(Path.of(props.keys.hmac), KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = false, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA384))
-        val h = Hmac(f, CryptoAlgorithm.HMAC_SHA384)
+        val files =
+            props.keys.hmac
+                .filter { it.isNotBlank() }
+                .map {
+                    KeyFiles.readSecret(Path.of(it.trim()), KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = true, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA384)) to
+                        CryptoAlgorithm.HMAC_SHA384
+                }
         // 2026-12-17 전의 체인 줄(HMAC-SHA256)을 확인할 옛 키 — 그 전 줄이 없으면 비워 둔다 (docs/09. 감사 로그/02. 레코드.md §4)
         val legacy =
-            existingLegacy(props.keys.hmacLegacy)?.let {
-                Hmac(
-                    KeyFiles.readSecret(it, KeyFiles.Purpose.AUDIT_LOG_CHAIN, needsKid = false, bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA256)),
-                    CryptoAlgorithm.HMAC_SHA256,
-                )
-            }
-        log.info("키 {} — {} input=stored-record-utf8{}", f.purpose.value, h.describe(), legacy?.let { " · 옛 줄 확인 ${it.describe()}" } ?: "")
-        return AuditChainHasher(h, legacy)
+            props.keys.hmacLegacy
+                .mapNotNull(::existingLegacy)
+                .map {
+                    KeyFiles.readSecret(
+                        it,
+                        KeyFiles.Purpose.AUDIT_LOG_CHAIN,
+                        needsKid = false,
+                        defaultKid = AUDIT_LEGACY_KID,
+                        bytes = Hmac.keyBytes(CryptoAlgorithm.HMAC_SHA256),
+                    ) to CryptoAlgorithm.HMAC_SHA256
+                }
+        val all = files + legacy
+        if (files.isEmpty()) throw KeyFiles.KeyFileException("감사 로그 키 파일이 없다 — backoffice.keys.hmac")
+        val keys = all.associate { (f, alg) -> requireNotNull(f.kid) to Hmac(f, alg) }
+        if (keys.size != all.size) {
+            throw KeyFiles.KeyFileException(
+                "같은 kid 의 감사 로그 키가 둘 이상이다: ${all.map { it.first }.groupBy { it.kid }.filterValues { it.size > 1 }.mapValues { e ->
+                    e.value.map { it.path }
+                }}",
+            )
+        }
+        // 지금 kid 의 키가 없거나 HMAC-SHA384 가 아니면 IllegalArgumentException 으로 기동을 막는다
+        val h = AuditChainHasher(keys, props.keys.hmacActiveKid)
+        log.info("키 {} — {} input=stored-record-utf8", KeyFiles.Purpose.AUDIT_LOG_CHAIN.value, h.describe())
+        return h
     }
 
     /**

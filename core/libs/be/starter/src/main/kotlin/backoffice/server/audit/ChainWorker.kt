@@ -51,15 +51,17 @@ class ChainWorker(
         if (!lease()) return 0
         val pending =
             jdbc
-                .sql("SELECT seq, record, row_mac FROM bo_audit_outbox ORDER BY seq")
-                .query { rs, _ -> Triple(rs.getLong(1), rs.getString(2), rs.getString(3)) }
+                .sql("SELECT seq, record, row_mac, kid FROM bo_audit_outbox ORDER BY seq")
+                .query { rs, _ -> Pending(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getObject(4)?.let { (it as Number).toInt() }) }
                 .list()
         var n = 0
-        for ((seq, record, rowMac) in pending) {
+        for (p in pending) {
+            val seq = p.seq
+            val record = p.record
             val ok =
                 tx.execute { status ->
                     if (!lease()) return@execute false
-                    if (!hasher.rowMatches(record, rowMac)) {
+                    if (!hasher.rowMatches(record, p.rowMac, p.kid)) {
                         stopped = seq
                         return@execute false
                     }
@@ -76,12 +78,13 @@ class ChainWorker(
                         try {
                             jdbc
                                 .sql(
-                                    "INSERT INTO bo_audit_chain (record, prev_hash, hash, occurred_at, actor, action, result, chained_at) " +
-                                        "VALUES (?, ?, ?, ?, ?, ?, ?, ${DbTime.NOW})",
+                                    "INSERT INTO bo_audit_chain (record, prev_hash, hash, kid, occurred_at, actor, action, result, chained_at) " +
+                                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ${DbTime.NOW})",
                                 ).params(
                                     record,
                                     prev,
                                     hasher.hash(prev, record),
+                                    hasher.activeKid,
                                     node.path("occurredAt").asString(),
                                     node.path("actor").asString(),
                                     node.path("action").asString(),
@@ -116,6 +119,13 @@ class ChainWorker(
             .params(owner, owner)
             .update() == 1
     }
+
+    private data class Pending(
+        val seq: Long,
+        val record: String,
+        val rowMac: String,
+        val kid: Int?,
+    )
 
     companion object {
         private const val LEASE_SECONDS = 30L

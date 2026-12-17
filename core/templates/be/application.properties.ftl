@@ -3,7 +3,9 @@
 backoffice.keys.aes.files=keys/personal-data-aes-256-kid1.key
 backoffice.keys.aes.active-kid=1
 # 감사 로그 체인 · 페퍼는 HMAC-SHA384 · 384비트 키 (CNSA 2.0)
-backoffice.keys.hmac=keys/audit-log-hmac-sha384.key
+# 감사 로그 키는 kid 로 가린다 — 바꿀 때 새 kid 파일을 더하고 hmac-active-kid 를 올린다 (docs/10. 암호화/03. 해시.md §3)
+backoffice.keys.hmac=keys/audit-log-hmac-sha384-kid1.key
+backoffice.keys.hmac-active-kid=1
 backoffice.keys.pepper=keys/password-pepper-hmac-sha384.key
 backoffice.keys.pepper-active-kid=1
 backoffice.keys.kem=keys/login-kem-1024.key
