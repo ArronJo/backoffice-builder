@@ -9,11 +9,13 @@ import org.apache.pdfbox.pdmodel.PDDocument
 import org.apache.pdfbox.pdmodel.PDDocumentNameDictionary
 import org.apache.pdfbox.pdmodel.PDEmbeddedFilesNameTreeNode
 import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification
 import org.apache.pdfbox.pdmodel.common.filespecification.PDEmbeddedFile
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import org.apache.pdfbox.pdmodel.interactive.action.PDActionJavaScript
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationFileAttachment
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
@@ -83,6 +85,25 @@ class PdfStructureTest {
                 names.embeddedFiles = tree
                 doc.documentCatalog.names = names
             }
+        assertEquals(active, message(raw))
+    }
+
+    @Test
+    fun `이름 트리 없이 FileAttachment 주석에 단 내장 파일도 막는다 — 스트림에 Type 이 없어도`() {
+        val raw =
+            pdf { doc ->
+                val stream = PDEmbeddedFile(doc, "PK-fake-docm".byteInputStream())
+                stream.cosObject.removeItem(COSName.TYPE)
+                val spec = PDComplexFileSpecification()
+                spec.file = "invoice.docm"
+                spec.embeddedFile = stream
+                val note = PDAnnotationFileAttachment()
+                note.file = spec
+                note.rectangle = PDRectangle(10f, 10f, 20f, 20f)
+                doc.getPage(0).annotations = listOf(note)
+            }
+        // 내장 파일을 가리키는 이름(EmbeddedFile · EmbeddedFiles)이 하나도 없어 바이트 검사는 지난다
+        assertDoesNotThrow { PdfScan.check(raw) }
         assertEquals(active, message(raw))
     }
 

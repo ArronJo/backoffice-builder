@@ -956,6 +956,69 @@ class PolicyTest {
     }
 
     @Test
+    // 체인 작업기를 멈추는 변조 시험(9번)보다 먼저 — 위 디바이스 관리 시험과 같다
+    @Order(8)
+    fun `디바이스 관리 — 여럿이 함께 쓰는 IP(다른 계정도 로그인한 IP · 화면 서버 주소)는 다른 곳에서 요청해도 막지 않는다`() {
+        val po = po()
+        assertEquals(200, po.post("/api/ip-allow/add", mapOf("entry" to "10.41.0.*", "memo" to "시험")).status)
+
+        fun loginFrom(
+            id: String,
+            ip: String,
+        ) = Browser(port).also { b ->
+            val r = b.post("/api/auth/login", mapOf("loginId" to id, "sealed" to b.seal("/api/auth/login", mapOf("password" to USER_PW))), mapOf("X-Forwarded-For" to ip))
+            assertEquals(200, r.status, r.toString())
+        }
+        // 공용 출구(NAT · VDI) 10.41.0.5 — 두 계정이 그 주소로 로그인했다. 10.41.0.6 은 staff001 만 썼다
+        loginFrom("staff001", "10.41.0.5")
+        loginFrom("appr0001", "10.41.0.5")
+        loginFrom("staff001", "10.41.0.6")
+        // staff001 은 지금 다른 허용 주소(10.41.0.9)에서 요청한다 — 지금 IP 검사로는 걸리지 않는다
+        val far = mapOf("X-Forwarded-For" to "10.41.0.9")
+        val staff = loginFrom("staff001", "10.41.0.9")
+        worker.tick()
+
+        fun ask(ip: String) = staff.post("/api/me/devices/block", mapOf("ip" to ip, "reason" to "내가 아닌 접속"), far)
+
+        fun blocked(ip: String) =
+            jdbc
+                .sql("SELECT COUNT(*) FROM bo_ip_block WHERE entry = ?")
+                .param(ip)
+                .query(Long::class.java)
+                .single()
+
+        fun requested(ip: String) =
+            jdbc
+                .sql("SELECT COUNT(*) FROM bo_ip_block_request WHERE ip = ?")
+                .param(ip)
+                .query(Long::class.java)
+                .single()
+        val sharedMsg = "여러 사용자가 함께 쓰는 IP 는 차단을 요청할 수 없습니다. 관리자에게 문의하세요."
+
+        val nat = ask("10.41.0.5")
+        assertEquals(400, nat.status, nat.toString())
+        assertEquals(sharedMsg, nat.message())
+        assertEquals(0, blocked("10.41.0.5"), "공용 출구를 막으면 그 뒤의 모두가 막힌다")
+        assertEquals(0, requested("10.41.0.5"))
+        // 화면 서버 · 신뢰 프록시 주소(127.0.0.1) — staff001 의 로그인 기록에 있어도 받지 않는다
+        val front = ask("127.0.0.1")
+        assertEquals(400, front.status, front.toString())
+        assertEquals(sharedMsg, front.message())
+        assertEquals(0, blocked("127.0.0.1"))
+        // 대조군 — 나만 쓴 IP 는 전과 같이 바로 막는다
+        assertEquals(200, ask("10.41.0.6").status)
+        assertEquals(1, blocked("10.41.0.6"))
+
+        // 뒷정리 — 다른 시험에 남기지 않는다
+        val owner = Browser(port).also { assertEquals(200, it.login("owner001", USER_PW).status) }
+        val reqs = owner.post("/api/ip-block/requests").body
+        val id = (0 until reqs.size()).map { reqs[it] }.single { it["ip"].asString() == "10.41.0.6" }["id"].asString()
+        assertEquals(200, owner.post("/api/ip-block/requests/reject", mapOf("id" to id)).status)
+        assertEquals(0, blocked("10.41.0.6"))
+        assertEquals(200, po.post("/api/ip-allow/delete", mapOf("entry" to "10.41.0.*")).status)
+    }
+
+    @Test
     @Order(70)
     fun `가입 요청 — 로그인 없이 요청, 결과 문구는 하나, primary-owner 만 승인 · 반려, 승인하면 임시 비밀번호로 로그인`() {
         val guest = Browser(port)

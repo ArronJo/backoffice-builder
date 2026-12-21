@@ -311,7 +311,11 @@ class PiiAccessController(
 
     data class RevealAuth(
         val api: String = "",
-        val query: String = "",
+        /**
+         * 대상 API 의 요청 본문 사본 — 회원번호 같은 개인정보 검색 값이 들어 있을 수 있어 감사 로그에는 통째로 가린다.
+         * 해시로 남기지 않는다 — 자리 수가 정해진 검색 값은 해시를 대입해 되찾을 수 있다 (보안 스캔 F14, 2026-12-17)
+         */
+        @Pii(PiiType.FREE_FORM) val query: String = "",
         val sealed: Sealed? = null,
     )
 

@@ -30,6 +30,8 @@ class BackofficeDefaults : EnvironmentPostProcessor {
                     "spring.servlet.multipart.max-file-size" to "30MB",
                     "spring.servlet.multipart.max-request-size" to "31MB",
                     "spring.servlet.multipart.file-size-threshold" to "32MB",
+                    // 본문은 부를 때만 읽는다 — 미리 읽으면 /api/ 밖 주소(IP 허용 목록 · 업로드 자리를 지나지 않는다)로 보낸 multipart 도 메모리에 올라간다
+                    "spring.servlet.multipart.resolve-lazily" to "true",
                     "server.tomcat.max-swallow-size" to "32MB",
                     // 부품 머리글 — 파일 이름 200자(한글이면 UTF-8 600바이트)가 들어가야 한다. 톰캣 기본 512바이트로는 한글 150자부터 거절된다
                     "server.tomcat.max-part-header-size" to "2KB",

@@ -205,7 +205,8 @@ class IpBlockGuard(
         }
     }
 
-    private fun frontServer(ip: String) = ip.startsWith("127.") || ip == "::1" || ip == "0:0:0:0:0:0:0:1" || proxies.any { runCatching { it.matches(ip) }.getOrDefault(false) }
+    /** 화면 서버(루프백) · 신뢰 프록시 주소인가 — 여러 사용자가 이 주소로 보인다. 디바이스 관리의 차단 요청도 이 판정을 쓴다 (docs/01. 접근 통제.md §2-9) */
+    fun frontServer(ip: String) = ip.startsWith("127.") || ip == "::1" || ip == "0:0:0:0:0:0:0:1" || proxies.any { runCatching { it.matches(ip) }.getOrDefault(false) }
 
     private fun now() = System.nanoTime() / NANOS_PER_MILLI
 

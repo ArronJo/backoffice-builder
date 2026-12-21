@@ -2,6 +2,7 @@ package backoffice.server.access
 
 import backoffice.server.db.DbTime
 import backoffice.server.db.args
+import backoffice.server.web.IpRules
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 
@@ -30,10 +31,14 @@ class LoginHistory(
         // 앞뒤 빈칸을 뗀다 — 다듬기 전에 쌓인 기록에는 친 그대로의 ID 가 있다
         // 계정을 만든 뒤의 기록만 — 지운 ID 로 다시 만든 계정에 앞사람의 로그인 기기가 보이지 않게
         // 계정 행이 없는 AD 로그인은 그 ID 의 마지막 계정 삭제 기록 뒤부터 — 지운 로컬 계정의 기기 · IP 가 같은 ID 의 AD 사용자에게 보이지 않게 (보안 스캔, 2026-12-11)
+        // 삭제는 화면(/api/users/delete)과 인사 동기화 배치(ACCOUNT_HR_DELETE) 둘 다, 체인으로 옮기기 전의 대기 표까지 본다 (보안 스캔 F17)
+        val deleted = "('/api/users/delete', 'ACCOUNT_HR_DELETE')"
         val born =
             "COALESCE((SELECT created_at FROM bo_account WHERE login_id = ?), " +
-                "(SELECT MAX(occurred_at) FROM bo_audit_chain WHERE action = '/api/users/delete' AND result = 'SUCCESS' " +
-                "AND lower(json_extract(record, '$.account.loginId')) = ?), '')"
+                "(SELECT MAX(t) FROM (SELECT occurred_at AS t FROM bo_audit_chain WHERE action IN $deleted AND result = 'SUCCESS' " +
+                "AND lower(json_extract(record, '$.account.loginId')) = ? " +
+                "UNION ALL SELECT json_extract(record, '$.occurredAt') FROM bo_audit_outbox WHERE json_extract(record, '$.action') IN $deleted " +
+                "AND json_extract(record, '$.result') = 'SUCCESS' AND lower(json_extract(record, '$.account.loginId')) = ?)), '')"
         val who = "lower(trim(COALESCE(json_extract(record, '$.account.loginId'), json_extract(record, '$.request.loginId')))) = ?"
         val since = DbTime.minusDays(DAYS)
         return jdbc
@@ -42,10 +47,30 @@ class LoginHistory(
                     "UNION ALL SELECT json_extract(record, '$.occurredAt'), $cols FROM bo_audit_outbox " +
                     "WHERE json_extract(record, '$.action') = 'LOGIN' AND json_extract(record, '$.result') = 'SUCCESS' " +
                     "AND json_extract(record, '$.occurredAt') > $since AND json_extract(record, '$.occurredAt') > $born AND $who",
-            ).args(*Array(6) { loginId.lowercase() })
+            ).args(*Array(8) { loginId.lowercase() })
             .query { rs, _ -> rs.getString(2)?.let { Login(rs.getString(1), it, rs.getString(3), rs.getString(4), rs.getString(5)) } }
             .list()
             .filterNotNull()
+    }
+
+    /**
+     * 최근 [DAYS]일 안에 [rule] 의 주소에서 로그인에 성공한 계정 ID(앞뒤 빈칸을 뗀 소문자) — [recent] 와 같은 기간 · 같은 표(체인 · 대기 표) · 같은 ID 읽기.
+     * 주소는 [rule] 로 견준다 — 같은 주소를 다르게 적은 기록(IPv6 줄임 등)도 같은 주소로 센다. 차단도 이 판정으로 막기 때문이다.
+     * 계정을 만든 때 조건은 두지 않는다 — 지운 계정의 기록까지 세어, 틀려도 더 넓게 거절하는 쪽으로 틀린다.
+     * 디바이스 관리의 차단 요청이 여럿이 함께 쓰는 주소(NAT · VDI 출구)를 막지 않게 쓴다 (docs/01. 접근 통제.md §2-9).
+     */
+    fun accountsFrom(rule: IpRules.Rule): Set<String> {
+        val cols = "json_extract(record, '$.client.ip'), lower(trim(COALESCE(json_extract(record, '$.account.loginId'), json_extract(record, '$.request.loginId'))))"
+        val since = DbTime.minusDays(DAYS)
+        return jdbc
+            .sql(
+                "SELECT $cols FROM bo_audit_chain WHERE action = 'LOGIN' AND result = 'SUCCESS' AND occurred_at > $since " +
+                    "UNION SELECT $cols FROM bo_audit_outbox " +
+                    "WHERE json_extract(record, '$.action') = 'LOGIN' AND json_extract(record, '$.result') = 'SUCCESS' AND json_extract(record, '$.occurredAt') > $since",
+            ).query { rs, _ -> rs.getString(1) to rs.getString(2) }
+            .list()
+            .mapNotNull { (ip, id) -> id?.lowercase()?.takeIf { ip != null && rule.matches(ip) } }
+            .toSet()
     }
 
     /**

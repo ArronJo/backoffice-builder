@@ -25,7 +25,7 @@ import java.util.IdentityHashMap
  * - [PdfScan] 은 PDFBox 와 뷰어가 깨진 파일을 서로 다르게 읽는 틈(PDFBox 에는 안 보이고 뷰어에는 보이는 개체)을 막는다.
  *
  * 개체 표(xref — 손상되었으면 PDFBox 가 파일을 훑어 다시 만든 표)의 모든 개체와 trailer 를 따라가며 사전의 열쇠 · 이름 값을 본다.
- * 그림 바이트와 겹칠 일이 없으므로 짧은 열쇠 `/JS` 도 막는다. 평문은 메모리에서만 다룬다 (§3-4)
+ * 그림 바이트와 겹칠 일이 없으므로 짧은 열쇠 `/JS` · `/EF` 도 막는다. 평문은 메모리에서만 다룬다 (§3-4)
  *
  * [rewrite] 는 검사한 문서를 PDFBox 가 읽은 그대로 다시 저장한다 — 보관 · 내려받기는 이 결과물만 쓴다. 검사기와 뷰어가 같은 파일을
  * 다르게 읽는 틈(깨진 xref 복구 · 문자열 경계 · 개체 표에 없는 개체 · %%EOF 뒤 덧붙임)이 없어진다. 전자서명은 검증되지 않게 된다
@@ -106,7 +106,7 @@ internal object PdfStructure {
                     is COSDictionary -> {
                         for ((key, value) in node.entrySet()) {
                             name(key)
-                            if (key.name == SHORT_SCRIPT) throw active()
+                            if (key.name == SHORT_SCRIPT || key.name == EMBEDDED_STREAMS) throw active()
                             push(value)
                         }
                     }
@@ -134,6 +134,12 @@ internal object PdfStructure {
 
     /** 스크립트 동작의 본문 열쇠 — `/S /JavaScript` 없이 `/JS` 만 적어도 실행하는 뷰어가 있을 수 있다 */
     private const val SHORT_SCRIPT = "JS"
+
+    /**
+     * 파일 지정 사전의 내장 파일 열쇠 — 내장 파일은 어디에 달든(EmbeddedFiles 이름 트리 · FileAttachment 주석 · `/AF`) 이 열쇠로만 실린다.
+     * 내장 파일 스트림의 `/Type /EmbeddedFile` 은 생략할 수 있어 이름만으로는 막지 못한다 (보안 스캔, 2026-12-18)
+     */
+    private const val EMBEDDED_STREAMS = "EF"
 
     /** 따라가는 개체 수의 상한 — 30MB 문서의 개체 수를 넉넉히 넘는다. 넘으면 다 보지 못한 것이라 거절한다 */
     private const val MAX_NODES = 5_000_000

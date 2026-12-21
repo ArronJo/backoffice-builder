@@ -169,12 +169,15 @@ class AuditWriter(
         return mapOf("omitted" to "본문 ${bytes.size}바이트 — 커서 남기지 않음")
     }
 
-    /** 대기 표에 넣는다. 지금 트랜잭션에 함께 묶인다 — 실패하면 예외 (fail-closed, §4-1) */
+    /**
+     * 대기 표에 넣는다. 지금 트랜잭션에 함께 묶인다 — 실패하면 예외 (fail-closed, §4-1).
+     * 한 줄의 크기는 [RecordLimit] 이 묶는다 — 요청 본문 · 다운로드 사유 등 모든 칸, 모든 호출자 (요구사항 §2-8-4)
+     */
     fun write(record: Map<String, Any?>) {
         currentAction.set(record["action"] as String?)
         val text =
             try {
-                wellFormed(mapper.writeValueAsString(record))
+                RecordLimit.fit(wellFormed(mapper.writeValueAsString(record)))
             } finally {
                 currentAction.remove()
             }

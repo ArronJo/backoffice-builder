@@ -25,6 +25,8 @@ class DevicesController(
     private val blocks: IpBlockList,
     private val device: DeviceInfo,
     private val history: LoginHistory,
+    private val guard: IpBlockGuard,
+    private val allow: IpAllowList,
 ) {
     data class Device(
         val ip: String,
@@ -136,6 +138,8 @@ class DevicesController(
         if (history.recent(me).none { it.ip == rule.entry }) throw ApiException.invalid("최근 ${DAYS}일 안에 이 계정으로 로그인한 IP 만 차단을 요청할 수 있습니다.")
         // 스스로 막히지 않게 — 지금 접속한 IP 는 받지 않는다 (§2-4 와 같다)
         if (rule.matches(ctx.clientIp)) throw ApiException.invalid("지금 접속하신 IP 는 차단을 요청할 수 없습니다.")
+        // 여럿이 함께 쓰는 IP 는 받지 않는다 — 바로 막으면 그 IP 뒤의 모든 사용자가, 확인할 owner 까지 막힌다 (§2-8 의 (1))
+        if (shared(rule, me)) throw ApiException.invalid("여러 사용자가 함께 쓰는 IP 는 차단을 요청할 수 없습니다. 관리자에게 문의하세요.")
         if (blocks.isBlocked(rule.entry)) throw ApiException.invalid("이미 차단된 IP 입니다.")
         ctx.requestBody = linkedMapOf("ip" to rule.entry, "reason" to reason)
         jdbc
@@ -246,6 +250,22 @@ class DevicesController(
             .sql("UPDATE bo_ip_block_request SET status = ?, reviewer = ?, reviewed_at = ${DbTime.NOW} WHERE id = ? AND status = 'PENDING'")
             .args(status, reviewer, id)
             .update()
+    }
+
+    /**
+     * 여럿이 함께 쓰는 IP 인가 — 셋 중 하나면 그렇다. 거절 문구는 하나다(어느 쪽인지 드러내지 않는다).
+     * 1. 화면 서버 · 신뢰 프록시 주소 — 자동 차단과 같은 판정([IpBlockGuard.frontServer]). 주소 하나면 [IpRules.Rule.range] 가 표준 꼴(`0::1` → `0:0:0:0:0:0:0:1`)이라 둘 다 본다
+     * 2. 기본 허용 목록(설정 파일)에 그대로 적힌 주소 하나
+     * 3. 최근 [DAYS]일 안에 다른 계정도 로그인한 주소 (NAT · VDI 출구)
+     */
+    private fun shared(
+        rule: IpRules.Rule,
+        me: String,
+    ): Boolean {
+        if (guard.frontServer(rule.entry) || guard.frontServer(rule.range)) return true
+        if (allow.base.any { it.range == rule.range }) return true
+        val self = me.trim().lowercase()
+        return history.accountsFrom(rule).any { it != self }
     }
 
     /** 내 요청이 만든 차단의 상태 — IP → PENDING · APPROVED (가장 최근 요청) */

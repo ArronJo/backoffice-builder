@@ -412,6 +412,8 @@ class AttachmentInspector {
         val factory = SAXParserFactory.newInstance()
         factory.isNamespaceAware = true
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        // DOCTYPE 이 있는 부품은 거절한다 — 안쪽 엔티티를 겹쳐 펼치면 작은 부품 하나로 CPU 를 오래 쓴다 (관계 파일의 [parse] 와 같다)
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
         factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)

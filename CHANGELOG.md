@@ -12,6 +12,19 @@
 
 ## [미출시] — 0.1.0
 
+### 2026-12-21
+
+claude-security 점검(`CLAUDE-SECURITY-20261217-094650`)에서 검증을 통과한 패치 8건을 반영했다.
+
+- 보안: 감사 기록 한 줄을 16KB 아래로 묶는다(`RecordLimit`). 로그인한 요청 · 다운로드 사유도 포함한다. 넘는 값은 앞뒤 일부 · 길이 · SHA-384 만 남긴다 (`docs/09. 감사 로그/01. 요구사항.md` §2-8-4).
+- 보안: docx 첨부의 필드 코드 검사(`AttachmentInspector.rejectFields`)가 DOCTYPE 이 있는 부품을 거절한다. 전에는 안쪽 엔티티를 겹쳐 펼쳐 작은 문서 하나로 서버 CPU 를 오래 쓸 수 있었다 (`docs/21. 파일 저장.md` §4-6-4).
+- 보안: 사용자 차단 요청(`/api/me/devices/block`)이 화면 서버 · 신뢰 프록시 주소, 기본 허용 목록의 단일 주소, 최근 90일 다른 계정도 로그인한 주소를 거절한다 (`docs/01. 접근 통제.md` §2-9).
+- 보안: multipart 본문을 처리기가 요청할 때만 읽는다(`spring.servlet.multipart.resolve-lazily=true`). 전에는 `/api` 밖 경로로 보낸 업로드도 검사 없이 메모리에 올렸다.
+- 보안: 원문 보기 권한 요청의 `query` 를 감사 로그에 `<개인정보>` 로 남긴다(`RevealAuth.query` 에 `@Pii`).
+- 보안: PDF 구조 검사가 `/EF` 열쇠가 있는 사전을 거절한다. FileAttachment 주석 등 이름 트리 밖에 단 내장 파일도 막는다 (`docs/21. 파일 저장.md` §4-2-2).
+- 보안: 디바이스 관리의 로그인 기록이 인사 동기화 삭제(`ACCOUNT_HR_DELETE`)와 대기 표의 삭제 기록도 기준으로 삼는다. 같은 ID 로 들어온 다른 사람에게 지운 계정의 접속 IP 가 보이지 않는다.
+- 보안: 화면 서버 IP 검사 제외 목록에서 쓰이지 않던 `_next/webpack-hmr` 를 뺐다. `/_next/webpack-hmr…` 주소도 IP 검사를 거친다.
+
 ### 2026-12-17
 
 - 수정: `gradle/verification-metadata.xml` 에 빠져 있던 빌드 도구용 부모 pom · bom 7개의 sha256 을 넣었다(guava-parent 33.7.1-jre · jackson-base 2.22.3 · jackson-dataformats-text 2.22.1 · 2.22.3 · junit-bom 5.10.1 · kotlinx-coroutines-bom 1.6.4 · 1.8.0). 캐시 없이 `check` 를 돌리면 의존성 확인에서 멈췄다. 값은 Maven Central 원본을 받아 계산한 sha256 과 같다.
