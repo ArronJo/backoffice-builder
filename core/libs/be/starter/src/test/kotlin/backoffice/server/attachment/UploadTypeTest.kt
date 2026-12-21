@@ -1,18 +1,30 @@
 package backoffice.server.attachment
 
 import backoffice.server.web.ApiException
+import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZMethod
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.tar.TarConstants
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
+import org.tukaani.xz.FinishableWrapperOutputStream
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.LZMAOutputStream
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import java.util.zip.CRC32
+import java.util.zip.Deflater
+import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -315,5 +327,359 @@ class UploadTypeTest {
         assertTrue(!run.isDone, "자리가 없는데 기다리지 않고 끝났다")
         slot.release()
         assertEquals("application/pdf", run.get(10, java.util.concurrent.TimeUnit.SECONDS).mime)
+    }
+
+    // ---- F16 · F21 · F2 (2026-12-21, docs/21. 파일 저장.md §4-9-1 · §4-9-6 · §4-9-7) ----
+
+    @Test
+    fun `압축 안의 매크로를 담을 수 있는 옛 오피스 · 그 밖의 형식은 거절하고 OOXML · xml · pub 은 받는다`() {
+        for (n in listOf("a.doc", "a.xls", "a.ppt", "a.xlsb", "a.rtf", "a.one", "a.accdb", "a.vsdm", "a.iqy", "a.slk", "a.odt", "a.msg", "a.oft", "a.dochtml")) {
+            assertTrue("실행할 수 있는 파일" in rejected("a.zip", zip(n to "x")), n)
+        }
+        assertTrue("실행할 수 있는 파일" in rejected("a.tar", tar("ok.txt", "old/report.XLS")))
+        assertEquals("application/zip", ok("a.zip", zip("a.docx" to "x", "b.xlsx" to "x", "c.pptx" to "x", "d.xml" to "<a/>", "id_rsa.pub" to "ssh-ed25519 x")).mime)
+    }
+
+    @Test
+    fun `압축 안에 이름이 없는 항목이 있으면 거절한다`() {
+        assertTrue("이름이 없는 항목" in rejected("a.zip", zip("ok.txt" to "x", "" to "x")))
+        assertTrue("이름이 없는 항목" in rejected("a.zip", zip("  " to "x")))
+        assertTrue("이름이 없는 항목" in rejected("a.tar", tar("ok.txt", " ")))
+        // 메일은 그대로 — 이름 없는 조각은 알고 둔 한계 (§4-9-3)
+        assertEquals("message/rfc822", ok("a.eml", eml("x") { "Content-Disposition: attachment; filename=\"\"" }).mime)
+    }
+
+    /** zip 을 만든 뒤 [unixMode] 를 Unix 에서 만든 항목의 바깥 속성으로 적는다 */
+    private fun zipWithMode(
+        name: String,
+        unixMode: Int,
+    ): ByteArray {
+        val z = zip("ok.txt" to "x", name to "target")
+        val at = (z.size - 22 downTo 0).filter { z[it] == 0x50.toByte() && z[it + 1] == 0x4B.toByte() && z[it + 2] == 1.toByte() && z[it + 3] == 2.toByte() }.min()
+        // 둘째 항목의 목록 자리
+        val second = at + 46 + (z[at + 28].toInt() and 0xFF) + (z[at + 30].toInt() and 0xFF) + (z[at + 32].toInt() and 0xFF)
+        z[second + 5] = 3
+        ByteBuffer.wrap(z, second + 38, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(unixMode shl 16)
+        return z
+    }
+
+    @Test
+    fun `zip · 7z 안의 링크는 대상과 무관하게 거절한다`() {
+        assertTrue(ZipLayout.entries(zipWithMode("lnk", 0xA1FF), 10)!!.last().link)
+        assertTrue("링크" in rejected("a.zip", zipWithMode("lnk", 0xA1FF)))
+        // Unix 에서 만든 보통 파일 · 폴더는 받는다
+        assertEquals("application/zip", ok("a.zip", zipWithMode("doc.txt", 0x81A4)).mime)
+        assertEquals("application/zip", ok("b.zip", zipWithMode("dir/", 0x41ED)).mime)
+
+        assertTrue("링크" in rejected("a.7z", sevenZAttr("lnk", false, 0x8000 or (0xA1FF shl 16))))
+        assertTrue("링크" in rejected("a.7z", sevenZAttr("lnk", false, 0x20 or 0x400)))
+        assertEquals("application/x-7z-compressed", ok("a.7z", sevenZAttr("doc.txt", false, 0x8020 or (0x81A4 shl 16))).mime)
+        // 폴더의 재분석 지점은 받는다 (사용자 결정 2026-12-21 — 폴더가 아닌 것만)
+        assertEquals("application/x-7z-compressed", ok("b.7z", sevenZAttr("dir", true, 0x10 or 0x400)).mime)
+    }
+
+    private fun sevenZAttr(
+        name: String,
+        directory: Boolean,
+        attributes: Int,
+    ): ByteArray {
+        val ch = SeekableInMemoryByteChannel()
+        SevenZOutputFile(ch).use { f ->
+            val e = f.createArchiveEntry(java.io.File(name), name)
+            e.isDirectory = directory
+            e.hasWindowsAttributes = true
+            e.windowsAttributes = attributes
+            f.putArchiveEntry(e)
+            if (!directory) f.write("x".toByteArray())
+            f.closeArchiveEntry()
+        }
+        return ch.array().copyOf(ch.size().toInt())
+    }
+
+    /** "이름" 은 파일, "이름 -> 대상" 은 심볼릭 링크, "이름 => 대상" 은 하드 링크 */
+    private fun tarLinks(vararg specs: String): ByteArray {
+        val out = ByteArrayOutputStream()
+        TarArchiveOutputStream(out).use { t ->
+            for (spec in specs) {
+                val sym = spec.split(" -> ")
+                val hard = spec.split(" => ")
+                val e =
+                    when {
+                        sym.size == 2 -> TarArchiveEntry(sym[0], TarConstants.LF_SYMLINK).apply { linkName = sym[1] }
+                        hard.size == 2 -> TarArchiveEntry(hard[0], TarConstants.LF_LINK).apply { linkName = hard[1] }
+                        else -> TarArchiveEntry(spec).apply { size = 1 }
+                    }
+                t.putArchiveEntry(e)
+                if (e.size == 1L) t.write("x".toByteArray())
+                t.closeArchiveEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun `tar 링크는 폴더 안을 가리키면 받고 밖으로 나가면 거절한다`() {
+        val tar = "application/x-tar"
+        assertEquals(tar, ok("a.tar", tarLinks("lib/a.so.1", "lib/a.so -> a.so.1", "a/b/l -> ../c", "c", "h => lib/a.so.1", "./x.txt")).mime)
+        // 앞의 링크를 따라가도 안이다 — p/q/up 은 맨 위
+        assertEquals(tar, ok("b.tar", tarLinks("p/q/up -> ../..", "x -> p/q/up/c")).mime)
+
+        val out = "폴더 밖을 가리키는 링크"
+        assertTrue(out in rejected("a.tar", tarLinks("l -> ../x")))
+        assertTrue(out in rejected("a.tar", tarLinks("l -> /etc/passwd")))
+        assertTrue(out in rejected("a.tar", tarLinks("l -> C:\\x")))
+        assertTrue(out in rejected("a.tar", tarLinks("l -> ")))
+        assertTrue(out in rejected("a.tar", tarLinks("h => ../x")))
+        assertTrue(out in rejected("a.tar", tarLinks("h => /etc/passwd")))
+        // 링크를 따라가면 밖 — 순서가 거꾸로여도
+        assertTrue(out in rejected("a.tar", tarLinks("p/q/up -> ../..", "x -> p/q/up/..")))
+        assertTrue(out in rejected("a.tar", tarLinks("x -> p/q/up/..", "p/q/up -> ../..")))
+        assertTrue(out in rejected("a.tar", tarLinks("p/q/up -> ../..", "h => p/q/up/../x")))
+        // 링크 아래에 놓인 항목 · 링크와 이름이 같은 항목
+        assertTrue(out in rejected("a.tar", tarLinks("p/q/up -> ../..", "p/q/up/z -> ..")))
+        assertTrue(out in rejected("a.tar", tarLinks("d -> e", "d/f.txt")))
+        assertTrue(out in rejected("a.tar", tarLinks("d -> e", "D")))
+        assertTrue(out in rejected("a.tar", tarLinks("d -> e", "d -> f")))
+        // \ 를 구분자로 읽으면 밖
+        assertTrue(out in rejected("a.tar", tarLinks("l -> ..\\x")))
+        assertTrue(out in rejected("a.tar", tarLinks("a\\b -> ../..")))
+        // 고리 — 따라가기 상한
+        assertTrue(out in rejected("a.tar", tarLinks("a -> b", "b -> a", "x -> a/y")))
+    }
+
+    @Test
+    fun `tar 의 전역 PAX 머리글 · xstar 머리글은 거절한다`() {
+        val out = ByteArrayOutputStream()
+        TarArchiveOutputStream(out).use { t ->
+            // 전역 머리글은 putArchiveEntry 가 본문까지 쓴다
+            t.putArchiveEntry(TarArchiveEntry("pax_global_header", TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER).apply { addPaxHeader("comment", "abcd") })
+            t.putArchiveEntry(TarArchiveEntry("a.txt").apply { size = 1 })
+            t.write("x".toByteArray())
+            t.closeArchiveEntry()
+        }
+        assertTrue("압축 파일을 읽을 수 없습니다" in rejected("a.tar", out.toByteArray()))
+
+        val x = tar("a.txt")
+        "tar".toByteArray().copyInto(x, 508)
+        x[511] = 0
+        // Commons Compress 만으로는 읽힌다 — 프로그램마다 이름을 다르게 잇는 머리글
+        TarArchiveInputStream(ByteArrayInputStream(x)).use { assertEquals("a.txt", it.nextEntry.name) }
+        assertTrue("압축 파일을 읽을 수 없습니다" in rejected("b.tar", x))
+    }
+
+    // ---- 7z 머리글 (F2) — 시험용 7z 는 Commons Compress 가 만든 것의 머리글을 눌러 다시 싼다 ----
+
+    private fun le(
+        v: Long,
+        n: Int,
+    ) = ByteArray(n) { (v ushr (8 * it)).toByte() }
+
+    /** SevenZOutputFile.writeUint64 와 같은 7z 수 표기 */
+    private fun num(v: Long): ByteArray {
+        var first = 0
+        var mask = 0x80
+        var i = 0
+        while (i < 8) {
+            if (v < 1L shl (7 * (i + 1))) {
+                first = first or (v ushr (8 * i)).toInt()
+                break
+            }
+            first = first or mask
+            mask = mask ushr 1
+            i++
+        }
+        return byteArrayOf(first.toByte()) + le(v, i)
+    }
+
+    private fun crc(b: ByteArray) = CRC32().apply { update(b) }.value
+
+    /** [body] 앞에 시작 머리글을 붙인다 — 다음 머리글은 [body] 의 [headerAt] 부터 끝까지 */
+    private fun sevenZFile(
+        body: ByteArray,
+        headerAt: Int,
+    ): ByteArray {
+        val next = body.copyOfRange(headerAt, body.size)
+        val start = le(headerAt.toLong(), 8) + le(next.size.toLong(), 8) + le(crc(next), 4)
+        return byteArrayOf('7'.code.toByte(), 'z'.code.toByte(), 0xBC.toByte(), 0xAF.toByte(), 0x27, 0x1C, 0, 4) + le(crc(start), 4) + start + body
+    }
+
+    /** Commons Compress 가 만든 7z 를 (묶음 자료, 평문 머리글) 로 나눈다 */
+    private fun split(raw: ByteArray): Pair<ByteArray, ByteArray> {
+        val b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        val off = b.getLong(12).toInt()
+        val size = b.getLong(20).toInt()
+        return raw.copyOfRange(32, 32 + off) to raw.copyOfRange(32 + off, 32 + off + size)
+    }
+
+    /** 단계 하나 (id, 속성) */
+    private class C(
+        val id: ByteArray,
+        val props: ByteArray,
+    )
+
+    /** 평문 머리글 [plain] 대신 [packed] 를 [coders] 로 풀게 하는 눌린 머리글(kEncodedHeader)의 7z. [unpack] 은 단계마다의 풀린 크기 */
+    private fun encoded(
+        base: ByteArray,
+        packed: ByteArray,
+        coders: List<C>,
+        unpack: List<Long>,
+    ): ByteArray {
+        val (data, _) = split(base)
+        val h = ByteArrayOutputStream()
+        h.write(0x17)
+        h.write(0x06)
+        h.write(num(data.size.toLong()))
+        h.write(num(1))
+        h.write(0x09)
+        h.write(num(packed.size.toLong()))
+        h.write(0)
+        h.write(0x07)
+        h.write(0x0B)
+        h.write(num(1))
+        h.write(0)
+        h.write(num(coders.size.toLong()))
+        for (c in coders) {
+            h.write(c.id.size or 0x20)
+            h.write(c.id)
+            h.write(num(c.props.size.toLong()))
+            h.write(c.props)
+        }
+        // 단계 i 의 출력이 단계 i+1 의 입력 (Folder.getOrderedCoders 순서)
+        for (i in 0 until coders.size - 1) {
+            h.write(num(i + 1L))
+            h.write(num(i.toLong()))
+        }
+        h.write(0x0C)
+        unpack.forEach { h.write(num(it)) }
+        h.write(0)
+        h.write(0)
+        val body = data + packed + h.toByteArray()
+        return sevenZFile(body, data.size + packed.size)
+    }
+
+    private fun lzma(
+        plain: ByteArray,
+        dict: Int = 1 shl 20,
+    ): Pair<ByteArray, C> {
+        val o = LZMA2Options().apply { dictSize = dict }
+        val out = ByteArrayOutputStream()
+        LZMAOutputStream(out, o, false).use { it.write(plain) }
+        val props = byteArrayOf(((o.pb * 5 + o.lp) * 9 + o.lc).toByte()) + le(dict.toLong(), 4)
+        return out.toByteArray() to C(byteArrayOf(3, 1, 1), props)
+    }
+
+    private fun lzma2(
+        plain: ByteArray,
+        dict: Int = 1 shl 20,
+    ): Pair<ByteArray, C> {
+        val o = LZMA2Options().apply { dictSize = dict }
+        val out = ByteArrayOutputStream()
+        o.getOutputStream(FinishableWrapperOutputStream(out)).use { it.write(plain) }
+        val lead = Integer.numberOfLeadingZeros(dict)
+        val bits = (19 - lead) * 2 + ((dict ushr (30 - lead)) - 2)
+        return out.toByteArray() to C(byteArrayOf(0x21), byteArrayOf(bits.toByte()))
+    }
+
+    /** Commons Compress 만으로 열어 이름을 읽는다 — 시험 파일이 라이브러리가 받는 7z 인지 확인 */
+    private fun commonsNames(raw: ByteArray): List<String> =
+        SevenZFile
+            .builder()
+            .setSeekableByteChannel(SeekableInMemoryByteChannel(raw))
+            .setMaxMemoryLimitKiB(64 * 1024)
+            .get()
+            .use { f -> f.entries.map { it.name } }
+
+    private fun sevenZWith(method: SevenZMethod): ByteArray {
+        val ch = SeekableInMemoryByteChannel()
+        SevenZOutputFile(ch).use { f ->
+            f.setContentCompression(method)
+            for (n in listOf("dir/", "a.txt", "empty.txt", "b.csv")) {
+                val e = f.createArchiveEntry(java.io.File(n), n)
+                e.isDirectory = n.endsWith("/")
+                f.putArchiveEntry(e)
+                if (n == "a.txt" || n == "b.csv") f.write("내용 $n".toByteArray())
+                f.closeArchiveEntry()
+            }
+        }
+        return ch.array().copyOf(ch.size().toInt())
+    }
+
+    @Test
+    fun `7z — Commons Compress 가 만든 7z 와 LZMA · LZMA2 로 눌린 머리글은 받는다`() {
+        for (m in listOf(SevenZMethod.LZMA2, SevenZMethod.LZMA, SevenZMethod.COPY, SevenZMethod.DEFLATE, SevenZMethod.BZIP2)) {
+            val raw = sevenZWith(m)
+            assertDoesNotThrow(m.name) { SevenZHeader.check(raw) }
+            assertEquals("application/x-7z-compressed", ok("a.7z", raw).mime, m.name)
+        }
+        val base = sevenZWith(SevenZMethod.LZMA2)
+        val plain = split(base).second
+        val names = commonsNames(base)
+        for ((packed, coder) in listOf(lzma(plain), lzma2(plain), lzma2(plain, 48 shl 20))) {
+            val raw = encoded(base, packed, listOf(coder), listOf(plain.size.toLong()))
+            assertEquals(names, commonsNames(raw))
+            assertDoesNotThrow { SevenZHeader.check(raw) }
+            assertEquals("application/x-7z-compressed", ok("a.7z", raw).mime)
+        }
+    }
+
+    @Test
+    fun `7z — 머리글을 여러 단계 · Deflate · 큰 사전 · 큰 크기로 풀게 하면 풀기 전에 거절한다`() {
+        val unreadable = "압축 파일을 읽을 수 없습니다"
+        val base = sevenZWith(SevenZMethod.LZMA2)
+        val plain = split(base).second
+        val names = commonsNames(base)
+
+        // LZMA2 두 겹 — Commons Compress 는 그대로 푼다
+        val (inner, c1) = lzma2(plain)
+        val (outer, c0) = lzma2(inner)
+        val twice = encoded(base, outer, listOf(c0, c1), listOf(inner.size.toLong(), plain.size.toLong()))
+        assertEquals(names, commonsNames(twice))
+        assertTrue(unreadable in rejected("a.7z", twice))
+
+        // Deflate 한 단계 — Commons Compress 는 그대로 푼다
+        val d = ByteArrayOutputStream()
+        DeflaterOutputStream(d, Deflater(Deflater.DEFAULT_COMPRESSION, true)).use { it.write(plain) }
+        val deflate = encoded(base, d.toByteArray(), listOf(C(byteArrayOf(4, 1, 8), ByteArray(0))), listOf(plain.size.toLong()))
+        assertEquals(names, commonsNames(deflate))
+        assertTrue(unreadable in rejected("a.7z", deflate))
+
+        // 풀린 크기 16MiB 초과 — 머리글 뒤에 0 을 붙여 눌렀다. Commons Compress 는 그대로 푼다
+        val big = plain + ByteArray(SevenZHeader.MAX_HEADER_UNPACK + 1 - plain.size)
+        val (bigPacked, bigCoder) = lzma2(big)
+        val huge = encoded(base, bigPacked, listOf(bigCoder), listOf(big.size.toLong()))
+        assertEquals(names, commonsNames(huge))
+        assertTrue(unreadable in rejected("a.7z", huge))
+
+        // 사전 64MiB 초과 — LZMA 속성의 사전 칸만 바꾼다
+        val (lp, lc) = lzma(plain)
+        val bigDict = C(lc.id, lc.props.copyOf().also { le(128L shl 20, 4).copyInto(it, 1) })
+        assertTrue(unreadable in rejected("a.7z", encoded(base, lp, listOf(bigDict), listOf(plain.size.toLong()))))
+        val dict4g = C(lc.id, lc.props.copyOf().also { le(0xFFFFFFFFL, 4).copyInto(it, 1) })
+        assertTrue(unreadable in rejected("a.7z", encoded(base, lp, listOf(dict4g), listOf(plain.size.toLong()))))
+        val lzma2Max = C(byteArrayOf(0x21), byteArrayOf(40))
+        assertTrue(unreadable in rejected("a.7z", encoded(base, lp, listOf(lzma2Max), listOf(plain.size.toLong()))))
+
+        // AES 로 암호화된 머리글 — 전처럼 암호로 거절
+        val aes = encoded(base, lp, listOf(C(byteArrayOf(6, 0xF1.toByte(), 7, 1), ByteArray(2))), listOf(plain.size.toLong()))
+        assertTrue("암호가 걸린" in rejected("a.7z", aes))
+    }
+
+    @Test
+    fun `7z — 머리글의 개수 칸이 상한을 넘으면 BitSet 을 잡기 전에 거절한다`() {
+        val unreadable = "압축 파일을 읽을 수 없습니다"
+
+        fun plainHeader(vararg parts: ByteArray) = sevenZFile(parts.fold(ByteArray(0)) { a, b -> a + b }, 0)
+        // 항목 수 21억 + 모든 항목에 만든 시각 — Commons Compress 는 BitSet(21억) 을 잡는다
+        val files = plainHeader(byteArrayOf(0x01, 0x05), num(Int.MAX_VALUE.toLong()), byteArrayOf(0x12), num(2), byteArrayOf(1, 0), byteArrayOf(0, 0))
+        assertTrue(unreadable in rejected("a.7z", files))
+        // 상한 바로 위 — 항목 100,001개
+        val justOver = plainHeader(byteArrayOf(0x01, 0x05), num(SevenZHeader.MAX_COUNT + 1L), byteArrayOf(0, 0))
+        assertTrue(unreadable in rejected("a.7z", justOver))
+        // 묶음 수 21억 + CRC 전부 있음
+        val packs = plainHeader(byteArrayOf(0x01, 0x04, 0x06), num(0), num(Int.MAX_VALUE.toLong()), byteArrayOf(0x0A, 1, 0, 0, 0))
+        assertTrue(unreadable in rejected("a.7z", packs))
+        // 폴더 수 21억
+        val folders = plainHeader(byteArrayOf(0x01, 0x04, 0x07, 0x0B), num(Int.MAX_VALUE.toLong()), byteArrayOf(0))
+        assertTrue(unreadable in rejected("a.7z", folders))
     }
 }

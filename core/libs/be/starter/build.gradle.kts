@@ -31,7 +31,7 @@ dependencies {
     implementation(libs.pdfbox)
     implementation(libs.commons.compress)
     implementation(libs.mime4j.core)
-    runtimeOnly(libs.xz)
+    implementation(libs.xz)
 
     testFixturesApi(testFixtures(project(":libs:be:crypto")))
     testFixturesApi(libs.spring.boot.starter.test)

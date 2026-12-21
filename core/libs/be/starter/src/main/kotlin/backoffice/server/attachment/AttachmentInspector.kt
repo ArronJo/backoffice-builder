@@ -12,6 +12,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.CharBuffer
 import java.util.concurrent.Semaphore
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
@@ -386,7 +387,8 @@ class AttachmentInspector {
 
     /**
      * XML 로 보이는가 — 부품의 역할은 이름이 아니라 내용 · 형식이 정하므로(머리글 · 바닥글 · 각주도 본문과 같은 XML) 이름으로 고르지 않는다.
-     * BOM · 앞 공백 뒤에 `<` 와 이름 첫 글자(? ! 포함)가 오거나, BOM 없는 UTF-16 꼴이다
+     * BOM · 앞 공백 뒤에 `<` 와 이름 첫 글자(? ! 포함)가 오거나, BOM 없는 UTF-16 꼴이다.
+     * `<` 뒤 바이트가 0xC0 이상이면 UTF-8 여러 바이트 글자의 첫 바이트다 — `×`(0xD7) · `÷`(0xF7) 처럼 Latin-1 로 글자가 아닌 값도 받는다
      */
     private fun looksXml(
         head: ByteArray,
@@ -399,7 +401,7 @@ class AttachmentInspector {
         while (at < length && b(at).toChar().isWhitespace()) at++
         if (at >= length) return length == SNIFF_BYTES
         val next = b(at + 1)
-        return b(at) == '<'.code && (next == -1 || next.toChar().isLetter() || next.toChar() in "?!_:")
+        return b(at) == '<'.code && (next == -1 || next >= UTF8_LEAD || next.toChar().isLetter() || next.toChar() in "?!_:")
     }
 
     /**
@@ -419,50 +421,58 @@ class AttachmentInspector {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
         try {
-            for (branch in listOf("Choice", "Fallback")) ZipLayout.open(raw, entry).use { factory.newSAXParser().parse(it, FieldScan(branch)) }
+            ZipLayout.open(raw, entry).use { factory.newSAXParser().parse(it, FieldScan()) }
         } catch (_: org.xml.sax.SAXException) {
             throw ApiException.invalid("문서를 읽을 수 없습니다.")
         }
     }
 
     /**
-     * 필드 코드를 Word 가 읽는 대로 다시 짠다 (보안 스캔, 2026-12-11).
+     * 필드 코드를 Word 가 읽는 대로 다시 짠다 (보안 스캔, 2026-12-11 · 2026-12-21).
      * - 필드는 `fldChar` 의 begin · separate · end 로 겹칠 수 있다. 안쪽 필드가 끝나면 그 결과 글자(`w:t`)를 바깥 필드의 코드에 이어 붙인다
-     *   — `QUOTE 68 68 69 65 85 84 79` 처럼 안쪽 필드로 `DDEAUTO` 를 만들어 내는 꼴을 잡는다
+     *   — `QUOTE 68 68 69 65 85 84 79` 처럼 안쪽 필드로 `DDEAUTO` 를 만들어 내는 꼴을 잡는다. `fldSimple` 도 필드 하나로 본다
      * - 필드 요소(`fldChar` · `instrText` · `fldSimple`)는 WordprocessingML 이름공간에서만 받는다. 다른 이름공간의 같은 이름은 거절한다
-     * - Word 가 버리는 내용(`mc:Ignorable` 로 적은 이름공간의 요소)은 건너뛴다. `mc:AlternateContent` 는 [branch] 쪽 갈래만 본다 —
-     *   어느 갈래를 Word 가 고를지 모르므로 Choice 쪽 · Fallback 쪽으로 두 번 읽는다
+     * - 아무것도 건너뛰지 않고 한 번에 다 읽는다. WordprocessingML 이 아닌 요소는 Word 가 버리거나(`mc:Ignorable` · 고르지 않은
+     *   `mc:AlternateContent` 갈래) 풀어 넣을(`mc:ProcessContent`) 수 있는 구역으로 본다. 구역을 버리든 넣든 필드 코드가 같아야 하므로
+     *   구역 안에서는 ① 구역 밖에서 연 필드를 넘기거나(separate) 닫지(end) 못하고 ② 구역 안에서 연 필드는 구역 안에서 닫아야 하며
+     *   ③ 바깥 필드가 코드를 읽는 중이면 글자를 둘 수 없다. 구역 안에서 열고 닫는 필드(글상자 속 PAGE 등)는 받는다
      */
-    private class FieldScan(
-        private val branch: String,
-    ) : DefaultHandler() {
-        private class Field {
-            val code = StringBuilder()
-            val result = StringBuilder()
+    private class FieldScan : DefaultHandler() {
+        private class Buf {
+            val text = StringBuilder()
+
+            /** 상한을 넘어 앞쪽을 잘라 냈다 — 첫 낱말(LINKED)은 자를 때 이미 봤다 */
+            var cut = false
+        }
+
+        private class Field(
+            /** 바깥 필드가 코드를 읽는 중에 열렸다 — 결과가 바깥 코드가 된다 */
+            val feeds: Boolean,
+            val simple: Boolean = false,
+        ) {
+            val code = Buf()
+            val result = Buf()
             var inResult = false
         }
 
+        /** 구역에 들어설 때 열려 있던 필드 수와, 그 가운데 코드를 읽는 중인 것이 있었는가 */
+        private class Region(
+            val depth: Int,
+            val outerCode: Boolean,
+        )
+
         private val fields = ArrayDeque<Field>()
+        private val regions = ArrayDeque<Region>()
 
         /** 필드 표시(fldChar) 밖에 놓인 instrText — 필드 경계까지 이어 붙여 필드 코드로 본다 */
-        private val loose = StringBuilder()
+        private var loose = Buf()
         private var instr = 0
         private var text = 0
-        private var skip = 0
-        private val prefixes = HashMap<String, String>()
-        private val ignorable = HashSet<String>()
 
         override fun resolveEntity(
             publicId: String?,
             systemId: String?,
         ) = InputSource(ByteArrayInputStream(ByteArray(0)))
-
-        override fun startPrefixMapping(
-            prefix: String,
-            uri: String,
-        ) {
-            prefixes[prefix] = uri
-        }
 
         override fun startElement(
             uri: String?,
@@ -470,27 +480,29 @@ class AttachmentInspector {
             qName: String?,
             attributes: Attributes,
         ) {
-            if (skip > 0) {
-                skip++
+            if (uri != W) {
+                if (localName in FIELD_PARTS) throw unreadable()
+                regions.addLast(Region(fields.size, fields.any { !it.inResult }))
                 return
             }
-            attributes
-                .getValue(MC, "Ignorable")
-                ?.split(' ')
-                ?.filter(String::isNotBlank)
-                ?.forEach { p -> prefixes[p]?.let(ignorable::add) }
-            val ns = uri.orEmpty()
-            if (ns in ignorable || (ns == MC && localName == otherBranch())) {
-                skip = 1
-                return
-            }
-            if (localName in FIELD_PARTS && ns != W) throw ApiException.invalid("문서를 읽을 수 없습니다.")
-            if (ns != W) return
             when (localName) {
-                "instrText", "delInstrText" -> instr++
-                "t", "delText" -> text++
-                "fldChar" -> fldChar(attributes.getValue(W, "fldCharType"))
-                "fldSimple" -> attributes.getValue(W, "instr")?.let { check(it, true) }
+                "instrText", "delInstrText" -> {
+                    instr++
+                }
+
+                "t", "delText" -> {
+                    text++
+                }
+
+                "fldChar" -> {
+                    fldChar(attributes.getValue(W, "fldCharType"))
+                }
+
+                "fldSimple" -> {
+                    val field = open(simple = true)
+                    field.code.text.append(attributes.getValue(W, "instr").orEmpty())
+                    field.inResult = true
+                }
             }
         }
 
@@ -499,14 +511,14 @@ class AttachmentInspector {
             localName: String,
             qName: String?,
         ) {
-            if (skip > 0) {
-                skip--
+            if (uri != W) {
+                if (regions.removeLast().depth != fields.size) throw unreadable()
                 return
             }
-            if (uri != W) return
             when (localName) {
                 "instrText", "delInstrText" -> if (instr > 0) instr--
                 "t", "delText" -> if (text > 0) text--
+                "fldSimple" -> if (fields.lastOrNull()?.simple == true) close() else throw unreadable()
             }
         }
 
@@ -515,73 +527,90 @@ class AttachmentInspector {
             start: Int,
             length: Int,
         ) {
-            if (skip > 0) return
+            if (instr == 0 && text == 0) return
             val top = fields.lastOrNull()
+            regions.lastOrNull()?.let { if (it.outerCode || (instr > 0 && top == null)) throw unreadable() }
+            val parent = fields.getOrNull(fields.size - 2)
             when {
-                instr > 0 && top != null && !top.inResult -> append(top.code, ch, start, length)
-                instr > 0 && top == null -> append(loose, ch, start, length)
-                text > 0 && top != null && top.inResult -> append(top.result, ch, start, length)
+                instr > 0 && top == null -> append(loose, ch, start, length, true)
+
+                top == null -> Unit
+
+                !top.inResult -> append(top.code, ch, start, length, !top.code.cut)
+
+                // 결과 글자는 바깥 코드가 될 때만 모은다. 바깥 코드가 비어 있으면 이 결과가 그 첫 낱말이다
+                text > 0 && top.feeds && parent != null -> append(top.result, ch, start, length, parent.code.text.isBlank() && !parent.code.cut)
             }
         }
 
         override fun endDocument() {
-            while (fields.isNotEmpty()) check(fields.removeLast().code, true)
-            check(loose, true)
+            while (fields.isNotEmpty()) fields.removeLast().code.let { check(it.text, !it.cut) }
+            check(loose.text, !loose.cut)
         }
 
         private fun fldChar(type: String?) {
-            if (loose.isNotEmpty()) {
-                check(loose, true)
-                loose.setLength(0)
+            val region = regions.lastOrNull()
+            if (loose.text.isNotEmpty()) {
+                // 구역을 버리면 이 경계가 사라져 구역 앞뒤의 instrText 가 하나로 이어진다
+                if (region != null) throw unreadable()
+                check(loose.text, !loose.cut)
+                loose = Buf()
             }
             when (type) {
                 "begin" -> {
-                    if (fields.size >= MAX_NESTING) throw ApiException.invalid("문서를 읽을 수 없습니다.")
-                    fields.addLast(Field())
+                    open()
                 }
 
-                "separate" -> {
-                    fields.lastOrNull()?.inResult = true
-                }
-
-                "end" -> {
-                    val done = fields.removeLastOrNull() ?: return
-                    check(done.code, true)
-                    val parent = fields.lastOrNull()
-                    // 안쪽 필드의 결과는 바깥 필드의 코드가 된다 — Word 는 바깥 필드를 계산할 때 안쪽 결과를 그 자리에 넣는다
-                    if (parent != null && !parent.inResult) append(parent.code, done.result)
+                "separate", "end" -> {
+                    val top = fields.lastOrNull() ?: return
+                    if (top.simple || (region != null && fields.size <= region.depth)) throw unreadable()
+                    if (type == "end") close() else top.inResult = true
                 }
             }
         }
 
-        /** 상한까지만 모은다 — 넘으면 앞쪽을 보고 끝 몇 글자만 남긴다 */
+        private fun open(simple: Boolean = false): Field {
+            if (fields.size >= MAX_NESTING) throw unreadable()
+            return Field(fields.lastOrNull()?.inResult == false, simple).also(fields::addLast)
+        }
+
+        private fun close() {
+            val done = fields.removeLast()
+            check(done.code.text, !done.code.cut)
+            val parent = fields.lastOrNull()
+            // 안쪽 필드의 결과는 바깥 필드의 코드가 된다 — Word 는 바깥 필드를 계산할 때 안쪽 결과를 그 자리에 넣는다
+            if (parent != null && !parent.inResult) {
+                parent.code.cut = parent.code.cut || done.result.cut
+                append(parent.code, done.result.text, 0, done.result.text.length, !parent.code.cut)
+            }
+        }
+
+        /** 상한까지만 모은다 — 넘으면 앞쪽을 보고(첫 낱말 포함) 끝 몇 글자만 남긴다 */
         private fun append(
-            to: StringBuilder,
+            to: Buf,
+            more: CharSequence,
+            start: Int,
+            length: Int,
+            whole: Boolean,
+        ) {
+            to.text.append(more, start, start + length)
+            if (to.text.length <= MAX_CODE) return
+            check(to.text, whole)
+            val tail = to.text.takeLast(KEEP)
+            to.text.setLength(0)
+            to.text.append(tail)
+            to.cut = true
+        }
+
+        private fun append(
+            to: Buf,
             ch: CharArray,
             start: Int,
             length: Int,
-        ) {
-            to.append(ch, start, length)
-            trim(to)
-        }
+            whole: Boolean,
+        ) = append(to, CharBuffer.wrap(ch), start, length, whole)
 
-        private fun append(
-            to: StringBuilder,
-            more: CharSequence,
-        ) {
-            to.append(more)
-            trim(to)
-        }
-
-        private fun trim(to: StringBuilder) {
-            if (to.length <= MAX_CODE) return
-            check(to, false)
-            val tail = to.takeLast(KEEP)
-            to.setLength(0)
-            to.append(tail)
-        }
-
-        private fun otherBranch() = if (branch == "Choice") "Fallback" else "Choice"
+        private fun unreadable() = ApiException.invalid("문서를 읽을 수 없습니다.")
 
         private fun check(
             text: CharSequence,
@@ -596,7 +625,6 @@ class AttachmentInspector {
             const val KEEP = 16
             const val MAX_NESTING = 64
             const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-            const val MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
             val FIELD_PARTS = setOf("fldChar", "instrText", "delInstrText", "fldSimple")
 
             /** 열 때 다른 파일 · 주소를 읽어 오는 필드 — 필드 종류는 코드의 첫 낱말이다 */
@@ -646,6 +674,7 @@ class AttachmentInspector {
         const val BUFFER_BYTES = 8192
         const val BITS_PER_BYTE = 8
         const val BYTE = 0xFF
+        const val UTF8_LEAD = 0xC0
         const val SNIFF_BYTES = 64
         const val JPEG_MARK = 0xFF.toByte()
         const val JPEG_SOS = 0xDA.toByte()

@@ -21,6 +21,8 @@ internal object ZipLayout {
         val method: Int,
         val compressedSize: Int,
         val dataStart: Int,
+        /** Unix 에서 만든 항목이고 바깥 속성의 파일 종류가 심볼릭 링크(S_IFLNK) — 압축 검사가 거절한다 (docs/21. 파일 저장.md §4-9-6) */
+        val link: Boolean,
     )
 
     /**
@@ -56,7 +58,8 @@ internal object ZipLayout {
             val dataStart = localData(raw, local.toInt(), at, nameLength, size, dirStart)
             val dataEnd = dataStart + size
             require(dataEnd <= dirStart)
-            out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt())
+            val link = u16(raw, at + DIR_MADE_BY) ushr 8 == HOST_UNIX && (u32(raw, at + DIR_EXTERNAL) ushr 16).toInt() and S_IFMT == S_IFLNK
+            out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt(), link)
             next = dataEnd + descriptorLength(raw, local.toInt(), dataEnd.toInt(), dirStart.toInt())
             at += DIR_FIXED + nameLength + u16(raw, at + DIR_EXTRA_LENGTH) + u16(raw, at + DIR_COMMENT_LENGTH)
         }
@@ -231,13 +234,18 @@ internal object ZipLayout {
 
     private const val DIR_SIGNATURE = 0x02014b50L
     private const val DIR_FIXED = 46
+    private const val DIR_MADE_BY = 4
     private const val DIR_FLAGS = 8
     private const val DIR_METHOD = 10
     private const val DIR_COMPRESSED = 20
     private const val DIR_NAME_LENGTH = 28
     private const val DIR_EXTRA_LENGTH = 30
     private const val DIR_COMMENT_LENGTH = 32
+    private const val DIR_EXTERNAL = 38
     private const val DIR_LOCAL = 42
+    private const val HOST_UNIX = 3
+    private const val S_IFMT = 0xF000
+    private const val S_IFLNK = 0xA000
 
     private const val LOCAL_SIGNATURE = 0x04034b50L
     private const val LOCAL_FIXED = 30
