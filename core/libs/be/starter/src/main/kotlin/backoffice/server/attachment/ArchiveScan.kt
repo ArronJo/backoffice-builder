@@ -71,19 +71,22 @@ internal object ArchiveScan {
         }
     }
 
-    /** 항목 이름 하나를 판정한다 */
-    fun name(raw: String?) {
+    /** 항목 이름 하나를 판정한다 — [where] 는 안내 문구의 그릇 이름 (메일 첨부도 같은 규칙, [MailScan]) */
+    fun name(
+        raw: String?,
+        where: String = "압축 파일",
+    ) {
         val n = raw?.replace('\\', '/') ?: return
         if (n.isBlank()) return
         if (n.startsWith("/") || DRIVE.containsMatchIn(n) || n.split('/').any { it.trim() == ".." }) {
-            throw ApiException.invalid("압축 파일 안에 폴더 밖을 가리키는 이름이 있어 올릴 수 없습니다.")
+            throw ApiException.invalid("$where 안에 폴더 밖을 가리키는 이름이 있어 올릴 수 없습니다.")
         }
         if (n.endsWith("/")) return
         // Windows 는 끝의 점 · 빈칸을 지우고 연다 — `a.exe.` 도 실행 파일이다
         val last = n.substringAfterLast('/').trimEnd('.', ' ').lowercase()
         val ext = last.substringAfterLast('.', "")
-        if (ext in EXECUTABLE) throw ApiException.invalid("압축 파일 안에 실행할 수 있는 파일(.$ext)이 있어 올릴 수 없습니다.")
-        if (ext in ARCHIVES) throw ApiException.invalid("압축 파일 안에 다른 압축 파일(.$ext)이 있어 올릴 수 없습니다. 안의 내용을 확인할 수 없습니다.")
+        if (ext in EXECUTABLE) throw ApiException.invalid("$where 안에 실행할 수 있는 파일(.$ext)이 있어 올릴 수 없습니다.")
+        if (ext in ARCHIVES) throw ApiException.invalid("$where 안에 ${if (where == "압축 파일") "다른 " else ""}압축 파일(.$ext)이 있어 올릴 수 없습니다. 안의 내용을 확인할 수 없습니다.")
     }
 
     private fun unreadable() = ApiException.invalid("압축 파일을 읽을 수 없습니다.")

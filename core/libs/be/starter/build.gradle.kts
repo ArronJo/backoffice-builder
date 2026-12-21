@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.tika.core)
     implementation(libs.pdfbox)
     implementation(libs.commons.compress)
+    implementation(libs.mime4j.core)
     runtimeOnly(libs.xz)
 
     testFixturesApi(testFixtures(project(":libs:be:crypto")))

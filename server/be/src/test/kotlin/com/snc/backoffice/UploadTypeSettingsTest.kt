@@ -4,6 +4,7 @@ import backoffice.crypto.password.PasswordHasher
 import backoffice.server.Browser
 import backoffice.server.TestKeys
 import backoffice.server.account.Accounts
+import backoffice.server.attachment.UploadTypeSettings
 import backoffice.server.auth.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,6 +41,8 @@ class UploadTypeSettingsTest {
     @Autowired lateinit var hasher: PasswordHasher
 
     @Autowired lateinit var jdbc: JdbcClient
+
+    @Autowired lateinit var settings: UploadTypeSettings
 
     private fun who(
         id: String,
@@ -80,9 +83,18 @@ class UploadTypeSettingsTest {
 
         // 기본값 — 요청한 형식이 모두 켜져 있다
         val start = exts(owner)
-        for (e in listOf("txt", "log", "sql", "md", "csv", "hwp", "hwpx", "ai", "eml", "gif", "bmp", "zip", "tar", "7z", "rar", "ogg", "pdf", "xlsx")) {
+        for (e in listOf("txt", "log", "sql", "md", "csv", "hwp", "hwpx", "ai", "eml", "gif", "bmp", "zip", "tar", "7z", "ogg", "pdf", "xlsx")) {
             assertTrue(e in start, "$e 가 기본으로 켜져 있지 않다: $start")
         }
+        // rar 는 목록에서 뺐다 (2026-12-21) — 예전에 켜 둔 줄이 DB 에 남아 있어도 무시하고, 올리면 거절한다
+        jdbc.sql("INSERT INTO bo_system_setting (name, enabled, updated_by, updated_at) VALUES ('upload-type:rar', 1, 'old', '2026-12-17T00:00:00.000Z')").update()
+        settings.refresh()
+        assertFalse("rar" in exts(owner))
+        assertTrue(settings.all().keys.none { it.key == "rar" })
+        val rar = owner.upload("/api/board/attachment/upload", n, "a.rar", "Rar!".toByteArray() + byteArrayOf(0x1A, 0x07, 0x01, 0x00) + ByteArray(30))
+        assertEquals(400, rar.status, rar.toString())
+        assertTrue("올릴 수 없는 파일 형식" in rar.message().orEmpty(), rar.toString())
+        assertEquals(400, po.post("/api/system-settings/upload-type", mapOf("name" to "rar", "enabled" to true)).status)
 
         val up = owner.upload("/api/board/attachment/upload", n, "메모.txt", "안녕하세요\n".toByteArray())
         assertEquals(200, up.status, up.toString())

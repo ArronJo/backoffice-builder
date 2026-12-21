@@ -64,6 +64,7 @@ class AttachmentInspector {
             UploadType.ZIP -> archive(raw, detected, type, ArchiveScan::zip)
             UploadType.TAR -> archive(raw, detected, type, ArchiveScan::tar)
             UploadType.SEVEN_Z -> archive(raw, detected, type, ArchiveScan::sevenZ)
+            UploadType.EML -> archive(raw, detected, type, MailScan::scan)
             else -> if (type.check == UploadType.Check.TEXT) text(raw, detected, type) else typed(raw, detected, type)
         }
     }
@@ -137,7 +138,7 @@ class AttachmentInspector {
         return Checked(raw, UploadType.HWPX.mime)
     }
 
-    /** 압축 — 형식을 확인하고 안의 이름 목록을 검사한다 (§4-9) */
+    /** 압축 · 메일 — 형식을 확인하고 안의 이름 목록을 검사한다 (§4-9) */
     private fun archive(
         raw: ByteArray,
         detected: String,

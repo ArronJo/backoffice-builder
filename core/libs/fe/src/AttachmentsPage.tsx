@@ -47,7 +47,7 @@ const KINDS = new Map([
   ['application/zip', 'ZIP'],
   ['application/x-tar', 'TAR'],
   ['application/x-7z-compressed', '7z'],
-  ['application/vnd.rar', 'RAR'],
+  ['application/vnd.rar', 'RAR'], // 받는 형식에서 뺐다(2026-12-21) — 이미 올린 파일을 보일 때만 쓴다
   ['audio/ogg', 'OGG'],
 ]);
 
