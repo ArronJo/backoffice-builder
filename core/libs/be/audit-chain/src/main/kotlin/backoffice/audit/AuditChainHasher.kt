@@ -16,11 +16,16 @@ import java.nio.charset.CodingErrorAction
  * 줄마다 그 kid 를 함께 적는다. 옛 줄은 적힌 kid 의 키로 확인만 한다.
  * kid 칸이 생기기 전(V30 전)의 줄은 kid 가 비어 있다 — 길이로 정한다: 64자는 HMAC-SHA256 키, 96자는 가장 작은 HMAC-SHA384 kid.
  * kid 는 줄을 따라 **커지기만** 한다 — 뒤 줄의 kid 가 앞 줄보다 작으면 어긋난 것으로 본다 (옛 키로 되돌려 끼워 넣지 못하게).
+ * [kidFrom] 은 설정(`backoffice.keys.hmac-kid-from`)에 적은 교체 시점 — kid → 그 kid 의 첫 줄 번호. 그 번호부터는 kid 가 그보다 작으면 어긋난 것이다.
+ * DB 밖(설정)에 두는 까닭: DB 를 고칠 수 있는 사람이 DB 안의 표시는 지우거나 다시 만들 수 있다 (docs/10. 암호화/03. 해시.md §3-10).
  */
 class AuditChainHasher(
     private val keys: Map<Int, Hmac>,
     val activeKid: Int,
+    kidFrom: Map<Int, Long> = emptyMap(),
 ) {
+    private val kidFrom: List<Pair<Int, Long>> = kidFrom.toList().sortedBy { it.first }
+
     private val hmac: Hmac = keys[activeKid] ?: throw IllegalArgumentException("hmac-active-kid $activeKid 의 감사 로그 키가 없다 — 읽은 kid: ${keys.keys.sorted()}")
     private val legacyKid: Int?
     private val firstSha384Kid: Int
@@ -32,6 +37,12 @@ class AuditChainHasher(
         require(legacy.size <= 1) { "옛 HMAC-SHA256 감사 로그 키는 하나다 — 읽은 kid: ${legacy.sorted()}" }
         legacyKid = legacy.firstOrNull()
         firstSha384Kid = keys.filterValues { it.algorithm == CryptoAlgorithm.HMAC_SHA384 }.keys.min()
+        for ((kid, from) in this.kidFrom) {
+            require(kid in keys) { "hmac-kid-from 의 kid $kid 의 감사 로그 키가 없다 — 읽은 kid: ${keys.keys.sorted()}" }
+            require(kid <= activeKid) { "hmac-kid-from 의 kid $kid 가 hmac-active-kid $activeKid 보다 크다 — 아직 쓰지 않은 kid 의 시작 줄은 적지 않는다" }
+            require(from >= 1) { "hmac-kid-from 의 kid $kid 시작 줄 번호 $from 은 1 이상이어야 한다" }
+        }
+        require(this.kidFrom.zipWithNext().all { (a, b) -> a.second < b.second }) { "hmac-kid-from 의 시작 줄 번호는 kid 가 클수록 커야 한다 — 읽은 값: ${this.kidFrom}" }
     }
 
     class InvalidRecordException(
@@ -44,14 +55,25 @@ class AuditChainHasher(
     /** 설정에서 읽은 kid (오름차순) */
     fun kids(): List<Int> = keys.keys.sorted()
 
+    /** 키를 바꿨는데(지금 kid 보다 작은 kid 가 있다) 지금 kid 의 시작 줄을 설정에 적지 않았다 — 그 사이 옛 키로 끝쪽을 다시 쓰면 막지 못한다 */
+    fun activeKidUnpinned(): Boolean = keys.keys.any { it < activeKid } && kidFrom.none { it.first == activeKid }
+
+    /** [seq] 줄이 가져야 할 가장 작은 kid — 설정의 교체 시점으로 정한다 */
+    private fun requiredKid(seq: Long): Int = kidFrom.lastOrNull { seq >= it.second }?.first ?: 0
+
     fun rowMac(record: String): String = hmac.macHex(utf8(record))
 
-    /** 대기 표의 `rowMac` 확인 — [kid] 가 비었으면(V30 전에 쌓인 줄) 길이로 정한다 */
+    /**
+     * 대기 표의 `rowMac` 확인 — [kid] 가 비었으면(V30 전에 쌓인 줄) 길이로 정한다.
+     * **지금 kid 의 줄만** 받는다 — 옛 kid 키로 만든 대기 줄을 지금 키로 체인에 넣어 주면 옛 키만 가진 사람이 줄을 넣을 수 있다.
+     * 그래서 키를 바꿀 때는 대기 표를 비운 뒤 바꾼다 (docs/10. 암호화/03. 해시.md §3-5-1)
+     */
     fun rowMatches(
         record: String,
         rowMac: String,
         kid: Int?,
     ): Boolean {
+        if (kidOf(kid, rowMac) != activeKid) return false
         val h = keyFor(kid, rowMac) ?: return false
         return runCatching { h.macHex(utf8(record)) == rowMac }.getOrDefault(false)
     }
@@ -105,7 +127,7 @@ class AuditChainHasher(
             val okPrev = if (prev == null) r.prevHash in expectedFirstPrev else r.prevHash == prev
             if (!okPrev) return r.seq
             val kid = kidOf(r.kid, r.hash)
-            if (kid == null || kid < lastKid || !matches(kid, r)) return r.seq
+            if (kid == null || kid < lastKid || kid < requiredKid(r.seq) || !matches(kid, r)) return r.seq
             lastKid = kid
             prev = r.hash
         }
@@ -126,6 +148,20 @@ class AuditChainHasher(
         private val HEX = Regex("^([0-9a-f]{64}|[0-9a-f]{96})$")
         private const val HEX_256 = 64
         private const val HEX_384 = 96
+
+        /** 설정 `hmac-kid-from` 의 `<kid>:<줄 번호>` 목록 — 모양이 틀리거나 같은 kid 가 둘이면 IllegalArgumentException (기동을 막는다) */
+        fun parseKidFrom(values: List<String>): Map<Int, Long> {
+            val pairs =
+                values.filter { it.isNotBlank() }.map { v ->
+                    val parts = v.trim().split(":")
+                    val kid = parts.getOrNull(0)?.toIntOrNull()
+                    val seq = parts.getOrNull(1)?.toLongOrNull()
+                    require(parts.size == 2 && kid != null && seq != null) { "backoffice.keys.hmac-kid-from 값은 <kid>:<줄 번호> 다 — 읽은 값: $v" }
+                    kid to seq
+                }
+            require(pairs.map { it.first }.toSet().size == pairs.size) { "backoffice.keys.hmac-kid-from 에 같은 kid 가 둘 이상이다 — $values" }
+            return pairs.toMap()
+        }
 
         /** 짝 없는 서로게이트는 거부한다 — `?` 로 바꾸면 다른 문자열과 같은 바이트가 될 수 있다 (§4-13) */
         fun utf8(record: String): ByteArray {

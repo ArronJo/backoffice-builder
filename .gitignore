@@ -59,3 +59,6 @@ __pycache__/
 /docs/23. 서비스 비밀번호 변경 안내.md
 /docs/99. 미결 사항.md
 /.archify/
+
+# 에이전트 작업 폴더
+.claude/worktrees/

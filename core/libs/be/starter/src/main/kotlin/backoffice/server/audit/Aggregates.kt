@@ -3,6 +3,7 @@ package backoffice.server.audit
 import backoffice.server.db.DbTime
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
+import org.springframework.context.annotation.DependsOn
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.PlatformTransactionManager
@@ -20,6 +21,8 @@ import java.util.concurrent.ConcurrentHashMap
  * 묶음의 `request` 에는 건수 · 기간을 문자열로 넣는다.
  */
 @Component
+// 끌 때 이 빈의 묶음 기록(flushAll)이 먼저 대기 표에 들어간 뒤 ChainWorker.drain 이 비운다 — 기대는 쪽이 먼저 정리된다
+@DependsOn("chainWorker")
 class Aggregates(
     private val writer: AuditWriter,
     txm: PlatformTransactionManager,

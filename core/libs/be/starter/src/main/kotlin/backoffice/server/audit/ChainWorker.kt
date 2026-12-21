@@ -2,6 +2,7 @@ package backoffice.server.audit
 
 import backoffice.audit.AuditChainHasher
 import backoffice.server.db.DbTime
+import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -18,6 +19,7 @@ import javax.sql.DataSource
  * (docs/09. 감사 로그/01. 요구사항.md §4-9 · §4-18). 체인 표 INSERT 와 같은 트랜잭션에서 대기 줄을 지운다.
  * 한 번에 하나만 일한다 — 임대 잠금 30초, 일하는 동안 연장 (docs/13. 기술 스택.md §2-6).
  * `rowMac` 이 맞지 않는 줄을 만나면 넣지 않고 멈추고 경보를 낸다 — 업무는 계속된다 (§4-14 · §4-10). 다시 돌리려면 서버를 다시 띄운다.
+ * 지금 kid 가 아닌 대기 줄도 같이 멈춘다 — 그래서 끌 때 대기 표를 비워 두어, 키를 바꾼 뒤 옛 kid 줄이 남지 않게 한다 (docs/10. 암호화/03. 해시.md §3-5-1).
  */
 @Component
 class ChainWorker(
@@ -42,6 +44,12 @@ class ChainWorker(
     @Scheduled(fixedDelay = 2000, initialDelay = 2000)
     fun scheduled() {
         runCatching { tick() }.onFailure { log.warn("체인 작업기 실행 실패 — 다음 차례에 다시 한다: {}", it.javaClass.simpleName) }
+    }
+
+    /** 끌 때 대기 표를 비운다 — [Aggregates] 가 끌 때 쓴 묶음 기록까지 (Aggregates 가 이 빈에 기대어 먼저 정리된다) */
+    @PreDestroy
+    fun drain() {
+        runCatching { tick() }.onFailure { log.warn("끌 때 대기 표 비우기 실패 — 남은 줄은 다음 기동 때 넣는다: {}", it.javaClass.simpleName) }
     }
 
     /** 대기 줄을 모두 체인에 넣는다. @return 넣은 줄 수 */

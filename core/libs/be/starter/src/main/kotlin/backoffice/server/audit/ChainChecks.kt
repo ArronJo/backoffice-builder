@@ -99,6 +99,15 @@ class ChainChecks(
         // 체인의 끝 — 끝쪽 줄을 지우면 남은 줄끼리는 이어져 있어 검증을 통과한다. 끝 번호와 해시를 DB 밖(서버 로그)에 남겨,
         // 다음 검증 때 번호가 줄었거나 같은 번호의 해시가 달라졌는지 로그와 견줄 수 있게 한다
         rows.lastOrNull()?.let { log.info("감사 체인 끝 — 줄 번호={} hash={} 줄 수={}", it.seq, it.hash, rows.size) }
+        if (hasher.activeKidUnpinned()) {
+            // 참고값일 뿐 — 이 값을 설정에 옮기기 전에 교체 직후의 기동 로그 · 줄 수와 맞는지 본다 (docs/10. 암호화/03. 해시.md §3-5-1)
+            log.warn(
+                "!!! 감사 로그 키 교체 시점 미설정 — kid {} 의 첫 줄 번호={}. backoffice.keys.hmac-kid-from 에 {}:<번호> 로 적기 전에는 옛 키로 끝쪽을 다시 쓴 것을 잡지 못한다",
+                hasher.activeKid,
+                rows.firstOrNull { it.kid == hasher.activeKid }?.seq,
+                hasher.activeKid,
+            )
+        }
         if (bad != null) {
             alerts.raise(Alerts.Code.AUDIT_CHAIN_BROKEN, "체인 검증에 실패했다 — 처음 어긋난 줄 번호=$bad")
         } else {

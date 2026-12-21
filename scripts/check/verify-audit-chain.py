@@ -4,10 +4,12 @@
 #     HMAC-SHA384 키(384비트, kid 필수) — 16진수 96자 · 옛 HMAC-SHA256 키(256비트, kid 없으면 1) — 16진수 64자
 #   kid 칸이 비었으면(V30 전 줄) 길이로 정한다: 64자 = HMAC-SHA256 키, 96자 = 가장 작은 HMAC-SHA384 kid — 서버(AuditChainHasher.kidOf)와 같다
 #   kid 는 줄을 따라 커지기만 한다 — 앞 줄보다 작으면 어긋난 것으로 본다
+#   --kid-from <kid>:<줄 번호> — 서버 설정 backoffice.keys.hmac-kid-from 의 값마다 하나씩. 그 번호부터 kid 가 더 작은 줄은 어긋난 것이다
+#     (docs/10. 암호화/03. 해시.md §3-10). 키를 바꿨는데 지금 kid 의 값을 주지 않으면 경고한다
 #   첫 줄 prevHash = "0" 64개 (docs/09. 감사 로그/01. 요구사항.md §1-6)
 # 파이썬 표준 라이브러리만 쓴다 (hmac · hashlib · sqlite3). DB 는 읽기 전용으로 연다. 키 값은 화면에 찍지 않는다.
 # 정리(5년)로 앞쪽 줄이 지워졌으면 첫 줄의 prevHash 는 0 64개가 아니다 — 그때는 이어짐만 본다.
-# 사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <감사 로그 키 파일(JWK)> [키 파일 ...]
+# 사용: python3 -I scripts/check/verify-audit-chain.py [--kid-from <kid>:<줄 번호> ...] <DB 파일> <감사 로그 키 파일(JWK)> [키 파일 ...]
 # 종료코드: 0 모두 일치 · 1 어긋난 줄이 있다 · 2 사용법 틀림
 import base64
 import hashlib
@@ -16,7 +18,7 @@ import json
 import sqlite3
 import sys
 
-USAGE = "사용: python3 -I scripts/check/verify-audit-chain.py <DB 파일> <감사 로그 키 파일> [키 파일 ...]"
+USAGE = "사용: python3 -I scripts/check/verify-audit-chain.py [--kid-from <kid>:<줄 번호> ...] <DB 파일> <감사 로그 키 파일> [키 파일 ...]"
 ALG = {48: ("HMAC-SHA384", hashlib.sha384), 32: ("HMAC-SHA256", hashlib.sha256)}
 
 
@@ -44,13 +46,30 @@ def read_key(path):
     return int(kid), key
 
 
-def main(db, *key_files):
+def parse_kid_from(values, keys):
+    kid_from = {}
+    for v in values:
+        try:
+            kid, seq = (int(x) for x in v.split(":"))
+        except ValueError:
+            fail(f"--kid-from 값이 <kid>:<줄 번호> 가 아니다 — {v}", "예) --kid-from 2:4715 (서버 설정 backoffice.keys.hmac-kid-from=2:4715)")
+        if kid not in keys or seq < 1 or kid in kid_from:
+            fail(f"--kid-from {v} — 키를 받지 않은 kid 이거나 같은 kid 를 두 번 줬거나 줄 번호가 1 보다 작다", "서버 설정 backoffice.keys.hmac-kid-from 의 값과 그 kid 의 키 파일을 주세요")
+        kid_from[kid] = seq
+    starts = [kid_from[k] for k in sorted(kid_from)]
+    if starts != sorted(set(starts)):
+        fail(f"--kid-from 의 줄 번호가 kid 순으로 커지지 않는다 — {kid_from}", "서버 설정 backoffice.keys.hmac-kid-from 의 값을 그대로 주세요")
+    return kid_from
+
+
+def main(db, *key_files, kid_from_args=()):
     keys = {}
     for f in key_files:
         kid, key = read_key(f)
         if kid in keys:
             fail(f"kid {kid} 의 키를 두 번 받았다 — {f}", "kid 마다 키 파일 하나씩 주세요")
         keys[kid] = key
+    kid_from = parse_kid_from(kid_from_args, keys)
     sha384 = sorted(k for k, v in keys.items() if len(v) == 48)
     legacy = [k for k, v in keys.items() if len(v) == 32]
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -80,12 +99,18 @@ def main(db, *key_files):
             counts[(kid, name)] = counts.get((kid, name), 0) + 1
             if kid < last_kid:
                 bad.append(f"{seq}: kid {kid} 가 앞 줄의 kid {last_kid} 보다 작다 — 옛 키로 되돌린 줄")
+            need = max((k for k, s in kid_from.items() if seq >= s), default=0)
+            if kid < need:
+                bad.append(f"{seq}: kid {kid} 가 교체 시점(--kid-from {need}:{kid_from[need]}) 의 kid {need} 보다 작다 — 물러난 키로 다시 쓴 줄")
             if hmac.new(key, (prev_hash + record).encode("utf-8"), fn).hexdigest() != stored:
                 bad.append(f"{seq}: 다시 계산한 hash 가 저장값과 다르다")
             last_kid = max(last_kid, kid)
         prev = stored
     print(f"첫 줄 seq {rows[0][0]} — prevHash 가 0 64개: {rows[0][1] == '0' * 64}")
     print(" · ".join(f"kid {k} {n} 줄 {c}개" for (k, n), c in sorted(counts.items())))
+    newest = max(sha384, default=0)
+    if newest and any(k < newest for k in keys) and newest not in kid_from:
+        print(f"경고: kid {newest} 의 교체 시점(--kid-from {newest}:<줄 번호>)을 주지 않았다 — 물러난 키로 끝쪽을 다시 쓴 것을 잡지 못한다", file=sys.stderr)
     print(f"줄 {len(rows)}개 중 어긋난 것 {len(bad)}개")
     for b in bad[:20]:
         print("  " + b)
@@ -93,8 +118,15 @@ def main(db, *key_files):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
+    args, kid_from_args = [], []
+    it = iter(sys.argv[1:])
+    for a in it:
+        if a == "--kid-from":
+            kid_from_args.append(next(it, ""))
+        else:
+            args.append(a)
+    if len(args) < 2:
         print(USAGE, file=sys.stderr)
         print("대안: 서버 설정 backoffice.keys.hmac · backoffice.keys.hmac-legacy 의 키 파일을 모두 주세요", file=sys.stderr)
         sys.exit(2)
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(main(*args, kid_from_args=kid_from_args))

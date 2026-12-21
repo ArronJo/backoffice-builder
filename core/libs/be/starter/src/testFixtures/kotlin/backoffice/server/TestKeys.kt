@@ -31,6 +31,8 @@ object TestKeys {
         r.add("backoffice.keys.aes.active-kid") { "1" }
         r.add("backoffice.keys.hmac") { hmac.toString() }
         r.add("backoffice.keys.hmac-active-kid") { "1" }
+        // 키 교체 시점은 시험에서 비운다 — 업무 서버 설정의 kid 2 값이 시험 키(kid 1)와 맞지 않게
+        r.add("backoffice.keys.hmac-kid-from") { "" }
         r.add("backoffice.keys.pepper") { peppers.joinToString(",") }
         r.add("backoffice.keys.pepper-active-kid") { pepperActiveKid.toString() }
         // 옛 HMAC-SHA256 키(확인 전용)는 시험에서 비운다 — 업무 서버 설정의 ../keys 경로를 읽지 않게

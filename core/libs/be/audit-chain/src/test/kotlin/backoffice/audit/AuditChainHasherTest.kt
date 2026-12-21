@@ -74,15 +74,68 @@ class AuditChainHasherTest {
     }
 
     @Test
-    fun `대기 표의 rowMac — 새 값과 배포 전에 쌓인 옛 값을 모두 확인하고, 고친 레코드는 거절한다`() {
+    fun `대기 표의 rowMac — 지금 kid 로 만든 줄만 받고, 고친 레코드는 거절한다`() {
         assertTrue(h.rowMatches(r1, h.rowMac(r1), 2))
         assertTrue(h.rowMatches(r1, h.rowMac(r1), null))
-        assertTrue(h.rowMatches(r1, "fa202a8c66f5613dfd49e6d93f5706892e2f3277d61e8faaaad970dce5f60a87", null))
         assertFalse(h.rowMatches(r2, h.rowMac(r1), 2))
         assertFalse(h.rowMatches(r1, "abc", null))
-        // 키를 바꾸기 전에 쌓인 대기 줄은 그 kid 로 확인한다
-        assertTrue(rotated.rowMatches(r1, h.rowMac(r1), 2))
-        assertFalse(rotated.rowMatches(r1, h.rowMac(r1), 3))
+        // 옛 HMAC-SHA256 키(kid 1)로 맞게 만든 대기 줄도 지금 kid 가 아니므로 거절한다
+        val legacyMac = "fa202a8c66f5613dfd49e6d93f5706892e2f3277d61e8faaaad970dce5f60a87"
+        assertEquals(legacyMac, legacyKey.macHex(r1.toByteArray(Charsets.UTF_8)))
+        assertFalse(h.rowMatches(r1, legacyMac, null))
+        assertFalse(h.rowMatches(r1, legacyMac, 1))
+        // 키를 바꾼 뒤 — 물러난 kid 2 키로 맞게 만든 대기 줄은 거절한다 (그 키만 가진 사람이 줄을 넣지 못하게)
+        assertFalse(rotated.rowMatches(r1, h.rowMac(r1), 2))
+        assertFalse(rotated.rowMatches(r1, h.rowMac(r1), null))
+        assertTrue(rotated.rowMatches(r1, rotated.rowMac(r1), 3))
+    }
+
+    @Test
+    fun `교체 시점(설정) 뒤의 끝쪽을 물러난 kid 키로 다시 쓰면 어긋난 것으로 본다`() {
+        val pinned = AuditChainHasher(mapOf(1 to legacyKey, 2 to key2, 3 to key3), activeKid = 3, kidFrom = mapOf(3 to 3L))
+        val h3 = rotated.hash(hash2, r1)
+        val chain =
+            listOf(
+                AuditChainHasher.Row(1, r1, AuditChainHasher.GENESIS, hash1, kid = 2),
+                AuditChainHasher.Row(2, r2, hash1, hash2, kid = 2),
+                AuditChainHasher.Row(3, r1, hash2, h3, kid = 3),
+            )
+        // 정상 교체 — 3번부터 kid 3
+        assertNull(pinned.firstBroken(chain.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        // kid 2 키만 가진 사람이 3번부터를 kid 2 로 다시 쓴다 — kid 는 줄지 않으므로 설정이 없으면 통과한다
+        val rewritten = listOf(chain[0], chain[1], AuditChainHasher.Row(3, r2, hash2, h.hash(hash2, r2), kid = 2))
+        assertNull(rotated.firstBroken(rewritten.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        assertEquals(3L, pinned.firstBroken(rewritten.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        // kid 칸을 비워 길이로 kid 를 정하게 해도 같다 (96자 → 가장 작은 HMAC-SHA384 kid 2)
+        assertEquals(3L, pinned.firstBroken(rewritten.map { it.copy(kid = null) }.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        // 옛 HMAC-SHA256 키(kid 1)로 다시 써도 같다
+        val legacyTail =
+            listOf(chain[0], chain[1], AuditChainHasher.Row(3, r2, hash2, legacyKey.macHex(hash2.toByteArray(Charsets.US_ASCII) + r2.toByteArray(Charsets.UTF_8)), kid = 1))
+        assertEquals(3L, pinned.firstBroken(legacyTail.asSequence(), setOf(AuditChainHasher.GENESIS)))
+        assertFalse(pinned.activeKidUnpinned())
+        assertTrue(rotated.activeKidUnpinned())
+        assertFalse(AuditChainHasher(mapOf(2 to key2), activeKid = 2).activeKidUnpinned())
+    }
+
+    @Test
+    fun `설정 검사 — 교체 시점이 틀리면 거절한다`() {
+        val keys = mapOf(1 to legacyKey, 2 to key2, 3 to key3)
+        // 키 없는 kid
+        assertThrows<IllegalArgumentException> { AuditChainHasher(keys, activeKid = 3, kidFrom = mapOf(4 to 10L)) }
+        // 지금 kid 보다 큰 kid
+        assertThrows<IllegalArgumentException> { AuditChainHasher(keys, activeKid = 2, kidFrom = mapOf(3 to 10L)) }
+        // kid 가 클수록 번호도 커야 한다
+        assertThrows<IllegalArgumentException> { AuditChainHasher(keys, activeKid = 3, kidFrom = mapOf(2 to 10L, 3 to 10L)) }
+        assertThrows<IllegalArgumentException> { AuditChainHasher(keys, activeKid = 3, kidFrom = mapOf(2 to 20L, 3 to 10L)) }
+        assertThrows<IllegalArgumentException> { AuditChainHasher(keys, activeKid = 3, kidFrom = mapOf(3 to 0L)) }
+        AuditChainHasher(keys, activeKid = 3, kidFrom = mapOf(2 to 10L, 3 to 20L))
+        // 설정 글자 — `<kid>:<줄 번호>` 를 쉼표로
+        assertEquals(mapOf(2 to 4715L, 3 to 9000L), AuditChainHasher.parseKidFrom(listOf("2:4715", " 3:9000 ")))
+        assertEquals(emptyMap<Int, Long>(), AuditChainHasher.parseKidFrom(listOf("")))
+        for (bad in listOf("2", "2:", "x:1", "2:1:3", "2=4715")) {
+            assertThrows<IllegalArgumentException>(bad) { AuditChainHasher.parseKidFrom(listOf(bad)) }
+        }
+        assertThrows<IllegalArgumentException> { AuditChainHasher.parseKidFrom(listOf("2:10", "2:20")) }
     }
 
     @Test

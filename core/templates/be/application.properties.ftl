@@ -6,6 +6,7 @@ backoffice.keys.aes.active-kid=1
 # 감사 로그 키는 kid 로 가린다 — 바꿀 때 새 kid 파일을 더하고 hmac-active-kid 를 올린다 (docs/10. 암호화/03. 해시.md §3)
 backoffice.keys.hmac=keys/audit-log-hmac-sha384-kid1.key
 backoffice.keys.hmac-active-kid=1
+# 키를 바꾸면 새 kid 의 첫 줄 번호를 backoffice.keys.hmac-kid-from=<kid>:<번호> 로 적는다 (쉼표로 여럿) — 처음 설치는 kid 하나라 적지 않는다 (§3-5-1)
 backoffice.keys.pepper=keys/password-pepper-hmac-sha384.key
 backoffice.keys.pepper-active-kid=1
 backoffice.keys.kem=keys/login-kem-1024.key
