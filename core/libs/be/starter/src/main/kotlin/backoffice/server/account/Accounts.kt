@@ -297,6 +297,7 @@ class Accounts(
                     "password_changed_at = ${DbTime.NOW}, failed_count = 0, locked_reason = NULL, locked_at = NULL, idle_reset_at = ${DbTime.NOW} WHERE login_id = ?",
             ).params(tempHash, loginId)
             .update()
+        closeUnlockRequests(loginId)
     }
 
     fun lock(
@@ -304,8 +305,18 @@ class Accounts(
         reason: String,
     ) = jdbc.sql("UPDATE bo_account SET locked_reason = ?, locked_at = ${DbTime.NOW} WHERE login_id = ?").params(reason, loginId).update()
 
-    fun unlock(loginId: String) =
-        jdbc.sql("UPDATE bo_account SET locked_reason = NULL, locked_at = NULL, failed_count = 0, idle_reset_at = ${DbTime.NOW} WHERE login_id = ?").param(loginId).update()
+    fun unlock(loginId: String): Int {
+        closeUnlockRequests(loginId)
+        return jdbc.sql("UPDATE bo_account SET locked_reason = NULL, locked_at = NULL, failed_count = 0, idle_reset_at = ${DbTime.NOW} WHERE login_id = ?").param(loginId).update()
+    }
+
+    /**
+     * 기다리는 잠금 해제 요청을 만료로 닫는다 — 계정이 풀리거나(해제 · 초기화 · 재설정) 지워진 때.
+     * 남겨 두면 나중에 다시 잠긴 계정 · 같은 ID 로 다시 만든 계정을 옛 요청으로 풀 수 있다 (docs/03. 로그인.md §2-8-1)
+     */
+    private fun closeUnlockRequests(loginId: String) {
+        jdbc.sql("UPDATE bo_unlock_request SET status = 'EXPIRED', reviewed_at = ${DbTime.NOW} WHERE login_id = ? AND status = 'PENDING'").param(loginId).update()
+    }
 
     /** 등급 변경 — 주는 때의 사번 · 부서 코드를 함께 적는다 (docs/05. 계정 그룹.md §3-15) */
     fun changeRole(
@@ -334,6 +345,7 @@ class Accounts(
         // 기다리는 요청은 반려로 닫는다 — 요청한 사람이 없어졌다
         jdbc.sql("UPDATE bo_ip_block_request SET status = 'REJECTED', reviewed_at = ${DbTime.NOW} WHERE requester = ? AND status = 'PENDING'").param(loginId).update()
         jdbc.sql("UPDATE bo_ip_block_request SET requester = ? WHERE requester = ?").params(gone, loginId).update()
+        closeUnlockRequests(loginId)
         return jdbc.sql("DELETE FROM bo_account WHERE login_id = ?").param(loginId).update()
     }
 
@@ -364,11 +376,13 @@ class Accounts(
     }
 
     /** CLI 의 primary-owner 재설정 표시를 지운다 (docs/05. 계정 그룹.md §3-2-1) */
-    fun finishReset(loginId: String) =
-        jdbc
+    fun finishReset(loginId: String): Int {
+        closeUnlockRequests(loginId)
+        return jdbc
             .sql("UPDATE bo_account SET reset_pending = 0, locked_reason = NULL, locked_at = NULL, failed_count = 0, idle_reset_at = ${DbTime.NOW} WHERE login_id = ?")
             .param(loginId)
             .update()
+    }
 
     /** 기준 시각([IDLE_SINCE])부터 [days] 일 넘게 지난 잠기지 않은 계정 (docs/06. 사용자 관리.md §2-1) */
     fun dormant(days: Long): List<String> =

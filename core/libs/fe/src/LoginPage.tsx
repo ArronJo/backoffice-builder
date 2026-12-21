@@ -52,6 +52,9 @@ export function LoginPage() {
   const [health, setHealth] = useState<Health>('CHECKING');
   const [restricted, setRestricted] = useState<string | null>(null);
   const [signupOpen, setSignupOpen] = useState(false);
+  // 잠긴 계정 — 로그인이 ACCOUNT_LOCKED 로 끝난 ID. 잠금 해제 요청 버튼을 보인다 (docs/03. 로그인.md §2-8-1)
+  const [lockedId, setLockedId] = useState<string | null>(null);
+  const [unlock, setUnlock] = useState(false);
   const recheck = () => {
     setHealth('CHECKING');
     void checkHealth(setRestricted, setSignupOpen).then(setHealth);
@@ -85,6 +88,7 @@ export function LoginPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setNotice(null);
+    setLockedId(null);
     if (!loginId.trim() || !password) {
       setNotice({ intent: 'error', text: 'ID 와 비밀번호를 입력하세요.' });
       return;
@@ -100,6 +104,7 @@ export function LoginPage() {
     } catch (err) {
       setPassword('');
       setNotice({ intent: 'error', text: messageOf(err) });
+      if (err instanceof ApiError && err.code === 'ACCOUNT_LOCKED') setLockedId(loginId.trim());
       setBusy(false);
       if (!(err instanceof ApiError) || err.code === 'ERROR') recheck();
     }
@@ -142,6 +147,11 @@ export function LoginPage() {
           <ServerStatus health={health} restricted={restricted} onRecheck={recheck} />
           {endedText && !notice && <Notice value={{ intent: 'warning', text: endedText }} />}
           <Notice value={notice} />
+          {lockedId && (
+            <LinkButton onClick={() => setUnlock(true)} className="self-start">
+              잠금 해제 요청
+            </LinkButton>
+          )}
           <TextField label="ID" required value={loginId} onChange={(e) => setLoginId(e.currentTarget.value)} autoComplete="username" />
           <PasswordInput label="비밀번호" required value={password} onChange={(e) => setPassword(e.currentTarget.value)} autoComplete="current-password" />
           <Button variant="primary" type="submit" fullWidth disabled={busy} className="mt-2">
@@ -164,6 +174,18 @@ export function LoginPage() {
           setNotice({ intent: 'success', text });
         }}
       />
+      {lockedId && (
+        <UnlockDialog
+          opened={unlock}
+          loginId={lockedId}
+          onClose={() => setUnlock(false)}
+          onDone={(text) => {
+            setUnlock(false);
+            setLockedId(null);
+            setNotice({ intent: 'success', text });
+          }}
+        />
+      )}
       {mode && (
         <RegistrationDialog
           mode={mode}
@@ -254,6 +276,64 @@ function SignupDialog({ opened, onClose, onDone }: { opened: boolean; onClose: (
         <TextField label="사번" required value={employeeNo} onChange={(e) => setEmployeeNo(e.currentTarget.value)} maxLength={20} />
         <TextField label="부서 코드" required value={deptCode} onChange={(e) => setDeptCode(e.currentTarget.value)} maxLength={20} />
         <Textarea label="요청 사유" description="200자 이하" required value={reason} onChange={(e) => setReason(e.currentTarget.value)} maxLength={200} rows={2} />
+      </form>
+    </Popup>
+  );
+}
+
+/**
+ * 잠금 해제 요청 팝업 — 비밀번호를 봉투에 넣어 보낸다. 결과 문구는 비밀번호가 맞든 틀리든 같다 — 서버가 정한다 (docs/03. 로그인.md §2-8-1).
+ * 비밀번호가 맞고 잠긴 계정일 때만 결재 메뉴에 요청이 쌓이고, owner 이상이 승인하면 풀린다
+ */
+function UnlockDialog({ opened, loginId, onClose, onDone }: { opened: boolean; loginId: string; onClose: () => void; onDone: (text: string) => void }) {
+  const [password, setPassword] = useState('');
+  const [notice, setNotice] = useState<NoticeValue>(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setPassword('');
+    setNotice(null);
+    onClose();
+  };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!password) {
+      setNotice({ intent: 'error', text: '비밀번호를 입력하세요.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const sealed = await sealFor('/api/auth/unlock-request', { password });
+      const r = await post<{ message: string }>('/api/auth/unlock-request', { loginId, sealed });
+      setPassword('');
+      onDone(r.message);
+    } catch (err) {
+      setPassword('');
+      setNotice({ intent: 'error', text: messageOf(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Popup
+      opened={opened}
+      title="잠금 해제 요청"
+      onClose={close}
+      actions={
+        <>
+          <Button variant="primary" type="submit" form="unlock-form" loading={busy}>
+            요청 보내기
+          </Button>
+          <Button onClick={close}>취소</Button>
+        </>
+      }
+    >
+      <form id="unlock-form" onSubmit={(e) => void submit(e)} noValidate aria-describedby="unlock-guide" className="flex flex-col gap-4">
+        <p id="unlock-guide" className="text-caption text-graphite">
+          {loginId} 계정의 비밀번호를 입력하세요. 관리자가 확인해 승인하면 잠금이 풀립니다. 7일 안에 처리되지 않으면 요청은 만료됩니다.
+        </p>
+        <Notice value={notice} />
+        <PasswordInput label="비밀번호" required value={password} onChange={(e) => setPassword(e.currentTarget.value)} autoComplete="current-password" data-autofocus />
       </form>
     </Popup>
   );

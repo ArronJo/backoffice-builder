@@ -51,6 +51,8 @@ class ApiFilter(
     private val blocks: backoffice.server.notice.Blocks,
     private val service: backoffice.server.service.ServiceAuth,
     private val accounts: backoffice.server.account.Accounts,
+    private val auth: org.springframework.beans.factory.ObjectProvider<AuthInterceptor>,
+    private val attachments: org.springframework.beans.factory.ObjectProvider<backoffice.server.attachment.Attachments>,
 ) : OncePerRequestFilter() {
     /** 세션 쿠키 이름 · Secure — 설정으로 나뉜다 (docs/03. 로그인.md §6-11-1) */
     private val cookieName = if (props.session.secureCookie) Sessions.COOKIE else Sessions.COOKIE_PLAIN
@@ -132,19 +134,36 @@ class ApiFilter(
             return
         }
         try {
-            if (upload) readParts(request)
+            if (upload) readParts(ctx, request)
             process(ctx, wrapped, buffered, chain)
         } finally {
             slot?.give()
         }
     }
 
-    /** multipart 본문을 읽어 둔다. 실패(크기 초과 등)는 서블릿 컨테이너가 기억했다가 처리기가 부를 때 다시 던진다 — 그 응답은 ErrorAdvice 가 쓴다 */
-    private fun readParts(request: HttpServletRequest) {
+    /**
+     * multipart 본문을 읽어 둔다. 실패(크기 초과 등)는 서블릿 컨테이너가 기억했다가 처리기가 부를 때 다시 던진다 — 그 응답은 ErrorAdvice 가 쓴다.
+     * 첨부 업로드는 내용 검사 · 악성코드 검사도 여기서(트랜잭션 밖) 먼저 한다 — 안에서 하면 해석하는 동안 DB 쓰기 잠금(BEGIN IMMEDIATE)을 쥐어
+     * 다른 사람의 쓰기(로그인 포함)가 기다리다 실패한다 (docs/21. 파일 저장.md §5-13). 인터셉터가 통과시킬 요청만 검사한다
+     */
+    private fun readParts(
+        ctx: RequestContext,
+        request: HttpServletRequest,
+    ) {
         try {
             request.parts
         } catch (e: Exception) {
             log.debug("업로드 본문을 읽지 못했다 — 처리기에서 다시 알린다", e)
+            return
+        }
+        if (!ATTACHMENT_UPLOAD.matches(ctx.path)) return
+        val entry = catalog.find(ctx.path) ?: return
+        val files = attachments.ifAvailable ?: return
+        try {
+            if (auth.getObject().admits(entry, ctx, request)) files.prepare(request)
+        } catch (e: Exception) {
+            // 결과가 없으면 저장(save)이 503 으로 거절한다 — 감사 기록은 process 가 남긴다
+            log.error("첨부 사전 검사 실패 — API={}", ctx.action, e)
         }
     }
 
@@ -610,6 +629,7 @@ class ApiFilter(
         const val SESSION_HEADER = "Session-Expires-In"
 
         // 첨부 업로드 · IP 위치 DB 조각 (docs/06. 사용자 관리.md §4-7-1)
+        private val ATTACHMENT_UPLOAD = Regex("^/api/[a-z][a-z0-9-]{1,29}/attachment/upload$")
         private val UPLOAD_PATH = Regex("^/api/([a-z][a-z0-9-]{1,29}/attachment/upload|ip-geo/load/chunk)$")
         private const val MAX_BODY = 1024 * 1024
         private const val MAX_BUCKETS = 100_000

@@ -1266,4 +1266,127 @@ class PolicyTest {
         loginWith(firefoxNewer)
         assertEquals(emptyList<String>(), unusual(loginWith(null)))
     }
+
+    @Test
+    @Order(83)
+    fun `잠금 해제 요청 — 응답은 하나, 잠긴 계정에 맞는 비밀번호일 때만 한 줄, owner 이상이 자기보다 낮은 등급만 승인 · 반려, 7일이 지나거나 다른 길로 풀리면 만료`() {
+        val path = backoffice.server.account.UnlockRequestController.PATH
+        val guest = Browser(port)
+
+        fun ask(
+            id: String,
+            pw: String,
+        ) = guest.post(path, mapOf("loginId" to id, "sealed" to guest.seal(path, mapOf("password" to pw))))
+
+        fun rows(
+            id: String,
+            status: String = "PENDING",
+        ) = jdbc
+            .sql("SELECT COUNT(*) FROM bo_unlock_request WHERE login_id = ? AND status = ?")
+            .params(id, status)
+            .query(Long::class.java)
+            .single()
+
+        fun failures(id: String) =
+            jdbc
+                .sql("SELECT failed_count FROM bo_account WHERE login_id = ?")
+                .param(id)
+                .query(Int::class.java)
+                .single()
+
+        fun requestId(id: String) =
+            jdbc
+                .sql("SELECT id FROM bo_unlock_request WHERE login_id = ? AND status = 'PENDING'")
+                .param(id)
+                .query(Long::class.java)
+                .single()
+                .toString()
+
+        // 1) 잠기지 않은 계정 — 맞는 비밀번호여도 쌓이지 않는다. 응답은 200 · 고정 문구
+        val first = ask("staff001", USER_PW)
+        assertEquals(200, first.status, first.toString())
+        assertEquals(backoffice.server.account.UnlockRequestController.DONE, first.message())
+        assertEquals(0L, rows("staff001"))
+
+        // 2) 5회 실패로 잠근 뒤 — 틀린 비밀번호 · 없는 ID 는 같은 응답, 줄 없음, 실패 횟수는 그대로
+        repeat(5) { Browser(port).login("staff001", "Wrong!2026aa") }
+        assertEquals("ACCOUNT_LOCKED", Browser(port).login("staff001", USER_PW).code())
+        val failed = failures("staff001")
+        for (r in listOf(ask("staff001", "Wrong!2026bb"), ask("nobody99", USER_PW), ask("a!", USER_PW))) {
+            assertEquals(200, r.status, r.toString())
+            assertEquals(first.body, r.body)
+        }
+        assertEquals(0L, rows("staff001"))
+        assertEquals(failed, failures("staff001"))
+
+        // 3) 맞는 비밀번호 — 한 줄. 다시 보내도 한 줄이고 응답은 같다. 요청만으로는 풀리지 않는다
+        assertEquals(first.body, ask("staff001", USER_PW).body)
+        assertEquals(first.body, ask("staff001", USER_PW).body)
+        assertEquals(1L, rows("staff001"))
+        assertEquals("ACCOUNT_LOCKED", Browser(port).login("staff001", USER_PW).code())
+
+        // 4) 등급 규칙 — owner 는 같은 등급(owner)의 요청을 승인 · 반려하지 못하고, primary-owner 는 한다 (docs/05. 계정 그룹.md §3-6)
+        val chief = po()
+        val made = chief.post("/api/users/create", mapOf("loginId" to "owner002", "employeeNo" to "E-o2", "name" to "김연화", "deptCode" to "D1", "role" to "OWNER"))
+        assertEquals(200, made.status, made.toString())
+        assertEquals(200, chief.post("/api/users/lock", mapOf("loginId" to "owner002")).status)
+        assertEquals(first.body, ask("owner002", made.body["tempPassword"].asString()).body)
+        assertEquals(1L, rows("owner002"))
+
+        val owner = Browser(port).also { assertEquals(200, it.login("owner001", USER_PW).status) }
+        assertEquals(2L, owner.post("/api/dashboard").body["counts"]["unlockRequests"].asLong())
+        val list = owner.post("/api/unlock/requests")
+        assertEquals(200, list.status, list.toString())
+        val mine = list.body.associateBy({ it["loginId"].asString() }, { it })
+        assertTrue(mine.getValue("staff001")["approvable"].asBoolean())
+        assertEquals("FAILED", mine.getValue("staff001")["lockedReason"].asString())
+        assertFalse(mine.getValue("owner002")["approvable"].asBoolean())
+        assertEquals(403, owner.post("/api/unlock/requests/approve", mapOf("id" to requestId("owner002"))).status)
+        assertEquals(403, owner.post("/api/unlock/requests/reject", mapOf("id" to requestId("owner002"), "reason" to "x")).status)
+        assertEquals(1L, rows("owner002"))
+        assertEquals(200, chief.post("/api/unlock/requests/approve", mapOf("id" to requestId("owner002"))).status)
+        assertNull(accounts.find("owner002")!!.lockedReason)
+        // 목록은 owner 이상만 본다
+        assertEquals(403, Browser(port).also { it.login("appr0001", USER_PW) }.post("/api/unlock/requests").status)
+
+        // 5) 승인 — 사용자 관리의 잠금 해제와 같다: 풀리고 실패 횟수 0, 기록은 ACCOUNT_UNLOCK + 요청 번호
+        val staffRequest = requestId("staff001")
+        val ok = owner.post("/api/unlock/requests/approve", mapOf("id" to staffRequest))
+        assertEquals(200, ok.status, ok.toString())
+        assertEquals(1L, rows("staff001", "APPROVED"))
+        assertEquals(0, failures("staff001"))
+        assertEquals(200, Browser(port).login("staff001", USER_PW).status)
+        assertEquals(404, owner.post("/api/unlock/requests/approve", mapOf("id" to staffRequest)).status)
+        worker.tick()
+        val records = auditRecords()
+        val unlock = records.single { "\"ACCOUNT_UNLOCK\"" in it && "\"unlockRequest\":\"$staffRequest\"" in it }
+        assertTrue("\"prevReason\":\"FAILED\"" in unlock && "\"actor\":\"owner001\"" in unlock, unlock)
+        val asked = records.filter { "\"action\":\"UNLOCK_REQUEST\"" in it }
+        assertTrue(asked.isNotEmpty())
+        asked.forEach { assertTrue("\"sealed\":\"<비밀번호>\"" in it && "\"actor\":\"127.0.0.1\"" in it, it) }
+        assertTrue(asked.any { "\"loginId\":\"${AuthController.NOT_AN_ID}\"" in it })
+
+        // 6) 반려 — 사유가 있어야 하고, 반려해도 잠김은 그대로다
+        assertEquals(200, owner.post("/api/users/lock", mapOf("loginId" to "appr0001")).status)
+        assertEquals(first.body, ask("appr0001", USER_PW).body)
+        val apprRequest = requestId("appr0001")
+        assertEquals(400, owner.post("/api/unlock/requests/reject", mapOf("id" to apprRequest, "reason" to " ")).status)
+        assertEquals(200, owner.post("/api/unlock/requests/reject", mapOf("id" to apprRequest, "reason" to "본인 확인 안 됨")).status)
+        assertEquals(1L, rows("appr0001", "REJECTED"))
+        assertEquals("ADMIN", accounts.find("appr0001")!!.lockedReason)
+
+        // 7) 만료 — 7일 넘게 대기한 요청은 조회할 때 닫힌다
+        assertEquals(first.body, ask("appr0001", USER_PW).body)
+        jdbc.sql("UPDATE bo_unlock_request SET requested_at = ${backoffice.server.db.DbTime.minusDays(8)} WHERE login_id = 'appr0001' AND status = 'PENDING'").update()
+        val expired = owner.post("/api/unlock/requests").body.filter { it["loginId"].asString() == "appr0001" }
+        assertTrue(expired.any { it["status"].asString() == "EXPIRED" }, expired.toString())
+        assertEquals(0L, rows("appr0001"))
+
+        // 8) 다른 길(사용자 관리의 해제)로 풀리면 기다리던 요청도 만료로 닫는다 — 다시 잠긴 뒤 옛 요청으로 풀리지 않게
+        assertEquals(first.body, ask("appr0001", USER_PW).body)
+        assertEquals(1L, rows("appr0001"))
+        assertEquals(200, owner.post("/api/users/unlock", mapOf("loginId" to "appr0001")).status)
+        assertEquals(0L, rows("appr0001"))
+        assertEquals(2L, rows("appr0001", "EXPIRED"))
+    }
 }

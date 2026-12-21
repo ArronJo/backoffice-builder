@@ -98,7 +98,14 @@ export type Dashboard = {
     unusual?: string[];
   };
   alerts: { code: string; message: string; raisedAt: string }[];
-  counts: { locked?: number | string; blocked?: number | string; online?: number | string; ipRequests?: number | string; signupRequests?: number | string };
+  counts: {
+    locked?: number | string;
+    blocked?: number | string;
+    online?: number | string;
+    ipRequests?: number | string;
+    signupRequests?: number | string;
+    unlockRequests?: number | string;
+  };
   /** 기간별 접속 — owner 이상만. users 는 서로 다른 ID 수, logins 는 중복 포함 로그인 횟수 */
   loginStats: { period: string; users: number | string; logins: number | string }[];
   /** 이번 주 월요일부터 오늘까지 하루씩 — owner 이상만. key 는 날짜, total* 은 처음 칸부터의 누적 */
@@ -162,8 +169,8 @@ function navItems(d: Dashboard): { work: NavItem[]; common: NavItem[]; settings:
   const common: NavItem[] = [];
   if (role !== 'AUDITOR' && role !== null) common.unshift({ href: '/', label: '대시보드', icon: <Board20Regular /> });
   // 결재 — 대기 건수를 이름 뒤에 붙인다 (docs/16. 화면.md §1-28)
-  // 결재 대기 + IP 차단 요청 확인 대기(owner 이상, docs/01. 접근 통제.md §2-9)
-  const waiting = d.pendingApprovals.length + Number(d.counts.ipRequests ?? 0) + Number(d.counts.signupRequests ?? 0);
+  // 결재 대기 + IP 차단 요청 확인 대기(owner 이상, docs/01. 접근 통제.md §2-9) + 가입 요청 + 잠금 해제 요청(owner 이상, docs/03. 로그인.md §2-8-1)
+  const waiting = d.pendingApprovals.length + Number(d.counts.ipRequests ?? 0) + Number(d.counts.signupRequests ?? 0) + Number(d.counts.unlockRequests ?? 0);
   if (canSee.approve(role)) common.push({ href: '/approval', label: waiting > 0 ? `결재 (${waiting})` : '결재', icon: <TaskListSquareLtr20Regular /> });
   if (role !== null) common.push({ href: '/bo-notice', label: 'BO 공지사항', icon: <Megaphone20Regular /> });
   if (canSee.users(role)) common.push({ href: '/users', label: '사용자관리', icon: <People20Regular /> });

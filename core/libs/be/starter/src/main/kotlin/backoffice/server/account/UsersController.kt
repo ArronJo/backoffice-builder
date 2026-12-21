@@ -206,10 +206,16 @@ class UsersController(
     fun unlock(
         @RequestBody body: Target,
         req: HttpServletRequest,
+    ): Row = unlock(RequestContext.of(req), body.loginId)
+
+    /** 잠금 해제 — 사용자 관리와 잠금 해제 요청 승인(UnlockRequestController)이 함께 쓴다. 등급 규칙(§3-6 · §3-7)도 같다 */
+    fun unlock(
+        ctx: RequestContext,
+        loginId: String,
+        extra: Map<String, String> = emptyMap(),
     ): Row {
-        val ctx = RequestContext.of(req)
-        val a = target(ctx, body.loginId)
-        ctx.requestBody = linkedMapOf("loginId" to a.loginId, "prevReason" to a.lockedReason)
+        val a = target(ctx, loginId)
+        ctx.requestBody = linkedMapOf("loginId" to a.loginId, "prevReason" to a.lockedReason) + extra
         accounts.unlock(a.loginId)
         return done(ctx, a.loginId)
     }
@@ -318,7 +324,7 @@ class UsersController(
     }
 
     /** 대상 계정 — 자기 자신 · 같거나 높은 등급은 건드리지 못한다 (§3-6 · §3-7) */
-    private fun target(
+    fun target(
         ctx: RequestContext,
         loginId: String,
     ): Account {

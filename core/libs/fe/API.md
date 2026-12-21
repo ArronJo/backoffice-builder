@@ -43,9 +43,13 @@
 | `/api/session/status` | `{active, remaining, absoluteRemaining, ended: {reason, message, at, ip} \| null}` — 마지막 사용 시각을 바꾸지 않는다 |
 | `/api/session/extend` | 같은 모양 |
 | `/api/auth/signup` `{loginId, sealed}` — 봉투 안 `{employeeNo, name, deptCode, reason, nonce}` | `{message}` — 로그인하지 않아도 된다. 문구는 언제나 같다(ID 가 있는지 알 수 없다). 400 형식 오류 · 대기 100건 초과 (docs/06 §5) |
+| `/api/auth/unlock-request` `{loginId, sealed}` — 봉투 안 `{password, nonce}` | `{message}` — 로그인하지 않아도 된다. 언제나 200 · 같은 문구(비밀번호가 맞는지 · 잠겼는지 알 수 없다). 봉투 · 1회용 번호 오류만 400 (docs/03 §2-8-1) |
 | `/api/signup/requests` | primary-owner — 가입 요청 대기 · 최근 30일 처리 `[{id, loginId, name(가림), employeeNo, deptCode, reason, requestedIp, requestedAt, status, role, reviewer, reviewedAt, rejectReason, taken}]` |
 | `/api/signup/requests/approve` `{id, role, sealed}` | 봉투 `password`(본인). `{message, loginId, tempPassword}` — 임시 비밀번호는 이 응답에만 · 400 `PASSWORD_MISMATCH` |
 | `/api/signup/requests/reject` `{id, reason, sealed}` | 봉투 `password`(본인). `{message}` |
+| `/api/unlock/requests` | owner 이상 — 잠금 해제 요청 대기 · 최근 30일 처리 `[{id, loginId, requestedIp, requestedAt, status, reviewer, reviewedAt, rejectReason, lockedReason, approvable}]` |
+| `/api/unlock/requests/approve` `{id}` | `{message}` — 잠금 해제. 자기보다 낮은 등급만(403) · 대기가 아니면 404 |
+| `/api/unlock/requests/reject` `{id, reason}` | `{message}` — 사유 1 ~ 200자(400). 승인과 같은 등급 규칙 |
 | `/api/auth/logout` | `{ok}` |
 
 화면 규칙 (docs/03 §6-5 ~ §6-9 · §6-18 · §6-31 · §8): 1분마다 상태 확인 · 끊기 10분 전 연장 팝업 · 최대 6시간 10분 전 안내 팝업(연장 없음) · 띄우기 직전 · 로그아웃 직전에 상태 확인을 한 번 더.

@@ -240,4 +240,22 @@ class UploadTypeTest {
         const val BMP_BITS: Short = 32
         val OLE = byteArrayOf(0xD0.toByte(), 0xCF.toByte(), 0x11, 0xE0.toByte(), 0xA1.toByte(), 0xB1.toByte(), 0x1A, 0xE1.toByte())
     }
+
+    @Test
+    fun `PDF 검사가 돌고 있으면 차례를 기다렸다가 검사한다 — 바로 503 이 아니다 (§5-13)`() {
+        val slot =
+            AttachmentInspector::class.java
+                .getDeclaredField("pdfSlot")
+                .apply { isAccessible = true }
+                .get(inspector) as java.util.concurrent.Semaphore
+        val pdf = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        slot.acquire()
+        val run =
+            java.util.concurrent.CompletableFuture
+                .supplyAsync { inspector.inspect("a.pdf", pdf.toByteArray(), all) }
+        Thread.sleep(300)
+        assertTrue(!run.isDone, "자리가 없는데 기다리지 않고 끝났다")
+        slot.release()
+        assertEquals("application/pdf", run.get(10, java.util.concurrent.TimeUnit.SECONDS).mime)
+    }
 }

@@ -4,6 +4,7 @@ import backoffice.pii.PiiJson
 import backoffice.server.access.IpBlockGuard
 import backoffice.server.access.IpBlockList
 import backoffice.server.account.Accounts
+import backoffice.server.attachment.Attachments
 import backoffice.server.audit.Aggregates
 import backoffice.server.audit.AuditWriter
 import backoffice.server.auth.Sessions
@@ -15,6 +16,7 @@ import backoffice.server.web.AuthInterceptor
 import backoffice.server.web.ClientIp
 import backoffice.server.web.IpGateFilter
 import org.springframework.beans.factory.BeanFactory
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer
@@ -74,8 +76,13 @@ class BackofficeAutoConfiguration {
         blocks: Blocks,
         service: backoffice.server.service.ServiceAuth,
         accounts: backoffice.server.account.Accounts,
+        auth: ObjectProvider<AuthInterceptor>,
+        attachments: ObjectProvider<Attachments>,
     ): FilterRegistrationBean<ApiFilter> {
-        val r = FilterRegistrationBean(ApiFilter(clientIp, sessions, aggregates, writer, catalog, props, deviceInfo, txm, guard, blocks, service, accounts))
+        val r =
+            FilterRegistrationBean(
+                ApiFilter(clientIp, sessions, aggregates, writer, catalog, props, deviceInfo, txm, guard, blocks, service, accounts, auth, attachments),
+            )
         r.addUrlPatterns("/api/*")
         r.order = Ordered.HIGHEST_PRECEDENCE + FILTER_ORDER
         return r
@@ -94,18 +101,23 @@ class BackofficeAutoConfiguration {
         return r
     }
 
+    /** 처리기 앞 권한 판정 — 인터셉터와 ApiFilter(업로드 검사 전 미리 보기)가 같은 것을 쓴다 */
     @Bean
-    fun backofficeWebMvc(
+    fun authInterceptor(
         blocks: Blocks,
         accounts: Accounts,
         access: AccessRequests,
         jdbc: JdbcClient,
         policy: backoffice.server.account.AccountPolicy,
-    ) = object : WebMvcConfigurer {
-        override fun addInterceptors(registry: InterceptorRegistry) {
-            registry.addInterceptor(AuthInterceptor(accounts, access, jdbc, blocks, policy)).addPathPatterns("/api/**")
+    ) = AuthInterceptor(accounts, access, jdbc, blocks, policy)
+
+    @Bean
+    fun backofficeWebMvc(auth: AuthInterceptor) =
+        object : WebMvcConfigurer {
+            override fun addInterceptors(registry: InterceptorRegistry) {
+                registry.addInterceptor(auth).addPathPatterns("/api/**")
+            }
         }
-    }
 
     companion object {
         private const val FILTER_ORDER = 10

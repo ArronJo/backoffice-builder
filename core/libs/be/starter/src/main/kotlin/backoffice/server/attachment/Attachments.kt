@@ -22,7 +22,9 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
+import org.springframework.web.multipart.MultipartException
 import org.springframework.web.multipart.MultipartFile
+import org.springframework.web.multipart.support.StandardMultipartHttpServletRequest
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
@@ -131,12 +133,17 @@ class Attachments(
         // 값은 본문으로만 받는다 (docs/02. API 규칙.md §1-4)
         if (req.queryString != null) throw ApiException.invalid("요청 형식이 올바르지 않습니다.")
         if (file.isEmpty) throw ApiException.invalid("빈 파일은 올릴 수 없습니다.")
-        if (file.size > AttachmentLimits.MAX_FILE_BYTES) throw tooLarge()
+        if (file.size > AttachmentLimits.MAX_FILE_BYTES) throw ApiException(413, "TOO_LARGE", "파일은 30MB 까지 올릴 수 있습니다.", "INVALID")
         val name = cleanName(file.originalFilename)
         checkItemLimits(menu, number, file.size)
+        // 검사는 트랜잭션 밖에서 [prepare] 가 끝냈다. 같은 이름 · 같은 바이트 · 같은 허용 형식일 때만 그 결과를 쓴다 — 아니면 받지 않는다 (fail-closed)
+        val raw = file.bytes
+        val done = req.getAttribute(PREPARED) as? Prepared
+        if (done == null || done.name != name || !done.sha384.contentEquals(Digests.sha384(raw)) || done.types != types.enabled()) {
+            throw AttachmentLimits.busy()
+        }
+        val (checked, scan) = done.outcome.getOrThrow()
         return slot(uploads) {
-            val checked = inspector.inspect(name, file.bytes, types.enabled())
-            val scan = scan(checked.bytes)
             val id = Randoms.bytes(ID_BYTES).toHexString()
             val (stored, fileKey) = crypto.seal(id, checked.bytes)
             val rel = "$menu/$number/$id.bin"
@@ -165,6 +172,39 @@ class Attachments(
             list(menu, number).first { it.id == id }
         }
     }
+
+    /**
+     * 내용 검사 · 악성코드 검사를 트랜잭션 밖에서 미리 한다 — ApiFilter 가 트랜잭션을 열기 전에 부른다 (docs/21. 파일 저장.md §5-13).
+     * 결과(거절 포함)는 요청에 남기고 [save] 가 같은 자리에서 쓴다. [save] 가 검사 전에 거절할 요청(주소 값 · 빈 파일 · 크기 · 이름)은 검사하지 않는다
+     */
+    fun prepare(req: HttpServletRequest) {
+        if (req.queryString != null) return
+        val file =
+            try {
+                StandardMultipartHttpServletRequest(req).getFile("file")
+            } catch (_: MultipartException) {
+                null
+            } ?: return
+        if (file.isEmpty || file.size > AttachmentLimits.MAX_FILE_BYTES) return
+        val name = runCatching { cleanName(file.originalFilename) }.getOrNull() ?: return
+        val raw = file.bytes
+        val enabled = types.enabled()
+        val outcome =
+            runCatching {
+                slot(uploads) {
+                    val checked = inspector.inspect(name, raw, enabled)
+                    checked to scan(checked.bytes)
+                }
+            }
+        req.setAttribute(PREPARED, Prepared(name, Digests.sha384(raw), enabled, outcome))
+    }
+
+    private class Prepared(
+        val name: String,
+        val sha384: ByteArray,
+        val types: Set<UploadType>,
+        val outcome: Result<Pair<AttachmentInspector.Checked, String>>,
+    )
 
     /**
      * 글 하나의 파일 수 · 합계 — 넘으면 거절한다. 쓰기 트랜잭션(BEGIN IMMEDIATE) 안에서 세므로 동시에 올려도 넘지 않는다.
@@ -569,8 +609,6 @@ class Attachments(
         return work()
     }
 
-    private fun tooLarge() = ApiException(413, "TOO_LARGE", "파일은 30MB 까지 올릴 수 있습니다.", "INVALID")
-
     private fun cleanName(raw: String?): String {
         val name =
             raw
@@ -589,6 +627,7 @@ class Attachments(
         const val MB = 1024L * 1024
         const val MAX_NAME = 200
         const val UNSCANNED = "UNSCANNED"
+        val PREPARED = Attachments::class.java.name + ".prepared"
         val IMAGE_TYPES = setOf("image/jpeg", "image/png")
         val DIR_MODE = backoffice.server.config.OwnerOnly.DIR
         val FILE_MODE = backoffice.server.config.OwnerOnly.FILE

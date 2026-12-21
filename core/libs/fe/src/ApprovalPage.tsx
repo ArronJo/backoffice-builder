@@ -6,6 +6,7 @@ import { messageOf, post, sealFor } from './api';
 import { ApprovalTable, decide, usePasswordAction } from './approvals';
 import { canSee, formatTime, isOwner, lowerRoles, roleLabel } from './labels';
 import { countryName } from './DevicesPage';
+import { lockOf } from './UsersPage';
 import { useShell, type Dashboard } from './shell';
 import {
   Button,
@@ -281,6 +282,179 @@ function SignupRequests({ setNotice, onChanged }: { setNotice: (n: NoticeValue) 
   );
 }
 
+type UnlockRow = {
+  id: string;
+  loginId: string;
+  requestedIp: string;
+  requestedAt: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
+  reviewer: string | null;
+  reviewedAt: string | null;
+  rejectReason: string | null;
+  lockedReason: string | null;
+  /** 보는 사람이 처리할 수 있다 — 자기보다 낮은 등급만 (서버가 판정) */
+  approvable: boolean;
+};
+
+/** 잠금 해제 요청 — 잠긴 계정의 주인이 로그인 화면에서 비밀번호를 넣어 보낸 요청. owner 이상이 승인(잠금 해제) · 반려(사유) (docs/03. 로그인.md §2-8-1) */
+function UnlockRequests({ setNotice, onChanged }: { setNotice: (n: NoticeValue) => void; onChanged: () => Promise<unknown> }) {
+  const [rows, setRows] = useState<UnlockRow[] | null>(null);
+  const [rejecting, setRejecting] = useState<UnlockRow | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setRows(await post<UnlockRow[]>('/api/unlock/requests'));
+    } catch (e) {
+      setNotice({ intent: 'error', text: messageOf(e) });
+    }
+  }, [setNotice]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const done = async (text: string) => {
+    setNotice({ intent: 'success', text });
+    await load();
+    await onChanged();
+  };
+  const approve = async (id: string) => {
+    try {
+      await done((await post<{ message: string }>('/api/unlock/requests/approve', { id })).message);
+    } catch (e) {
+      setNotice({ intent: 'error', text: messageOf(e) });
+    }
+  };
+  const waiting = rows?.filter((r) => r.status === 'PENDING').length ?? 0;
+  const statusBadge = (r: UnlockRow) => {
+    switch (r.status) {
+      case 'PENDING':
+        return <StatusBadge tone="warning">대기{r.lockedReason ? ` · 잠김 사유 ${lockOf(r.lockedReason)}` : ''}</StatusBadge>;
+      case 'APPROVED':
+        return (
+          <StatusBadge tone="success">
+            승인 · 잠금 해제 ({r.reviewer ?? '-'}, {formatTime(r.reviewedAt)})
+          </StatusBadge>
+        );
+      case 'REJECTED':
+        return (
+          <StatusBadge tone="danger">
+            반려 · {r.rejectReason ?? '-'} ({r.reviewer ?? '-'}, {formatTime(r.reviewedAt)})
+          </StatusBadge>
+        );
+      case 'EXPIRED':
+        return <StatusBadge tone="informative">만료 ({formatTime(r.reviewedAt)})</StatusBadge>;
+    }
+  };
+  return (
+    <Section
+      id="unlock-requests"
+      title={`잠금 해제 요청 (${waiting}건)`}
+      description="잠긴 계정의 주인이 로그인 화면에서 비밀번호를 확인받아 보낸 요청입니다. 승인하시면 잠금이 풀립니다. 자기보다 낮은 등급의 계정만 처리하실 수 있습니다. 7일 안에 처리하지 않거나 사용자관리에서 먼저 풀면 만료됩니다. 최근 30일 처리 내역도 함께 보여 줍니다."
+    >
+      {rows && rows.length === 0 && <EmptyState inline title="없습니다." />}
+      {rows && rows.length > 0 && (
+        <TableWrap>
+          <Table aria-label="잠금 해제 요청">
+            <thead>
+              <tr>
+                <Th>처리</Th>
+                <Th>ID</Th>
+                <Th>요청 시각 · IP</Th>
+                <Th>상태</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <Td>
+                    {r.status === 'PENDING' && r.approvable && (
+                      <span className="inline-flex gap-2">
+                        <Button size="sm" variant="primary" onClick={() => void approve(r.id)}>
+                          승인
+                        </Button>
+                        <Button size="sm" onClick={() => setRejecting(r)}>
+                          반려
+                        </Button>
+                      </span>
+                    )}
+                    {r.status === 'PENDING' && !r.approvable && <span className="text-caption text-graphite">더 높은 등급이 처리합니다.</span>}
+                  </Td>
+                  <Td className="font-medium">{r.loginId}</Td>
+                  <Td>
+                    <div className="tabular-nums">{formatTime(r.requestedAt)}</div>
+                    <div className="mt-0.5 font-mono text-micro text-graphite">{r.requestedIp}</div>
+                  </Td>
+                  <Td>{statusBadge(r)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </TableWrap>
+      )}
+      {rejecting && (
+        <UnlockReject
+          row={rejecting}
+          onClose={() => setRejecting(null)}
+          onDone={async (text) => {
+            setRejecting(null);
+            await done(text);
+          }}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** 잠금 해제 요청 반려 팝업 — 사유만 받는다 */
+function UnlockReject({ row, onClose, onDone }: { row: UnlockRow; onClose: () => void; onDone: (text: string) => Promise<void> }) {
+  const [reason, setReason] = useState('');
+  const [notice, setNotice] = useState<NoticeValue>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!reason.trim()) {
+      setNotice({ intent: 'error', text: '반려 사유를 입력하세요.' });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await onDone((await post<{ message: string }>('/api/unlock/requests/reject', { id: row.id, reason })).message);
+    } catch (err) {
+      setNotice({ intent: 'error', text: messageOf(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open
+      title={`잠금 해제 반려 — ${row.loginId}`}
+      onClose={onClose}
+      actions={
+        <>
+          <Button type="submit" form="unlock-reject" loading={busy} variant="danger">
+            반려
+          </Button>
+          <Button onClick={onClose}>취소</Button>
+        </>
+      }
+    >
+      <form id="unlock-reject" className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
+        <Notice value={notice} />
+        <Textarea
+          label="반려 사유"
+          description="200자 이하. 처리 내역에 남습니다"
+          required
+          value={reason}
+          onChange={(e) => setReason(e.currentTarget.value)}
+          maxLength={200}
+          rows={2}
+          data-autofocus=""
+        />
+      </form>
+    </Modal>
+  );
+}
+
 /** 승인 · 반려 팝업 — 승인은 등급(기본 사용자), 반려는 사유. 둘 다 본인 비밀번호를 다시 묻는다 (docs/07. 개인정보 처리.md §4-12-1) */
 function SignupDecision({
   decision,
@@ -404,6 +578,7 @@ export function ApprovalPage() {
       {passwordDialog}
       <Notice value={notice} />
       {d.me.role === 'PRIMARY_OWNER' && <SignupRequests setNotice={setNotice} onChanged={reload} />}
+      {isOwner(d.me.role) && <UnlockRequests setNotice={setNotice} onChanged={reload} />}
       {isOwner(d.me.role) && <IpRequests me={d.me.loginId} setNotice={setNotice} onChanged={reload} />}
       <ApprovalSections d={d} onDecide={(id, a) => void onDecide(id, a)} />
     </Page>

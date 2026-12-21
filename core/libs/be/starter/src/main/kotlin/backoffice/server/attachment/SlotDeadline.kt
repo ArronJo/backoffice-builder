@@ -27,6 +27,21 @@ internal object SlotDeadline {
         }
     }
 
+    /**
+     * 같은 종류의 검사가 돌고 있으면 차례를 [SECONDS] 까지 기다린다 — 다른 사람이 동시에 올려도 실패하지 않게 (사용자 결정, 2026-12-21).
+     * 못 잡으면 503 `UPLOAD_BUSY`. 트랜잭션 밖([Attachments.prepare])에서만 부른다 — 기다리는 동안 DB 쓰기 잠금을 쥐지 않게 (docs/21. 파일 저장.md §5-13)
+     */
+    fun queue(gate: Semaphore) {
+        val got =
+            try {
+                gate.tryAcquire(SECONDS, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        if (!got) throw AttachmentLimits.busy()
+    }
+
     /** [gate] 를 잡았으면 마감을 걸어 돌려준다. 못 잡았으면 null */
     fun take(gate: Semaphore): Held? {
         if (!gate.tryAcquire()) return null

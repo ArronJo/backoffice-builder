@@ -45,54 +45,16 @@ class AuthInterceptor(
         ctx.action = api.action.ifEmpty { ctx.path }
         if (serviceApi(api, ctx) || api.public) return true
 
-        val s =
-            when (val st = ctx.session) {
-                is RequestContext.SessionState.Valid -> {
-                    st.session
-                }
-
-                is RequestContext.SessionState.Ended -> {
-                    val e = AuthController.ended(st)
-                    throw ApiException(401, "SESSION_ENDED", e.message, "DENIED", mapOf("reason" to e.reason, "at" to e.at, "ip" to e.ip))
-                }
-
-                RequestContext.SessionState.None -> {
-                    throw ApiException(401, "LOGIN_REQUIRED", "로그인하세요.", "DENIED")
-                }
-            }
+        val s = session(ctx)
         ctx.actor = s.loginId
-        // BO 차단 — owner 미만은 다음 요청부터 막는다. 세션은 두어 풀면 바로 이어 쓴다. 로그아웃은 된다.
-        // 서비스 API 는 서비스 차단만 따른다 (docs/22. 공지사항.md §5)
-        if (!backoffice.server.notice.Blocks
-                .isServiceApi(ctx.path)
-        ) {
-            checkBoBlock(s, ctx)
-        }
-        val role: Role? =
-            if (s.isAd) {
-                Role.USER
-            } else {
-                val a = accounts.find(s.loginId) ?: throw ApiException(401, "SESSION_ENDED", "계정이 삭제되어 종료되었습니다.", "DENIED", mapOf("reason" to "DELETED"))
-                if (a.lockedReason != null) throw ApiException(401, "SESSION_ENDED", "계정이 잠겨 종료되었습니다.", "DENIED", mapOf("reason" to "LOCKED"))
-                if (!api.passwordChange && policy.mustChangePassword(a)) {
-                    throw ApiException(403, "PASSWORD_CHANGE_REQUIRED", "비밀번호를 바꾼 뒤 쓸 수 있습니다.", "DENIED")
-                }
-                a.role.takeIf { a.roleValid }
-            }
+        val role = roleOf(api, ctx, s)
         ctx.role = role
-        if (role == null) throw ApiException.denied()
-        // 화면은 등급 밖 메뉴를 보여 주지 않는다 — 등급 밖 API 를 부르면 화면 밖에서 만든 요청이다 (docs/01. 접근 통제.md §2-3-3)
-        if (api.minRole.isNotEmpty() && api.minRole.none { it.allows(role) }) throw ApiException.denied().also { ctx.abnormal = "ROLE" }
-        if (api.minRole.isEmpty()) throw ApiException.denied()
-
-        if (api.approval.isNotEmpty() && role == Role.USER && !access.hasValid(AccessRequests.Kind.FEATURE, api.approval, s)) {
-            throw ApiException(403, "APPROVAL_REQUIRED", "결재로 권한을 받은 뒤 쓸 수 있습니다.", "DENIED", mapOf("target" to api.approval))
-        }
+        val granted = permit(api, ctx, s, role)
 
         val screen = AnnotatedElementUtils.findMergedAnnotation(handler.method, PiiScreen::class.java)
         val token = request.getHeader(REVEAL_HEADER)
         if (screen != null && token != null) {
-            if (!MinRole.USER.allows(role)) throw ApiException.denied()
+            if (!MinRole.USER.allows(granted)) throw ApiException.denied()
             val raw = Randoms.decodeToken(token) ?: throw revealExpired()
             val used =
                 jdbc
@@ -105,6 +67,82 @@ class AuthInterceptor(
             ctx.action = "PII_VIEW"
         }
         return true
+    }
+
+    /**
+     * 처리기 앞에서 이 요청이 통과할지 미리 본다 — 바꾸는 것이 없다 (ctx · DB 그대로). 첨부 검사를 트랜잭션 밖에서 먼저 돌릴지 정한다 (docs/21. 파일 저장.md §5-13).
+     * 판정은 [preHandle] 과 같은 함수를 같은 순서로 쓴다. 오류 · 원문 보기 1회 권한(DB 를 지운다)이 실린 요청은 false
+     */
+    fun admits(
+        entry: ApiCatalog.Entry,
+        ctx: RequestContext,
+        request: HttpServletRequest,
+    ): Boolean {
+        val api = entry.api
+        if (api.service || api.public || (entry.screen != null && request.getHeader(REVEAL_HEADER) != null)) return false
+        return try {
+            val s = session(ctx)
+            permit(api, null, s, roleOf(api, ctx, s))
+            true
+        } catch (_: ApiException) {
+            false
+        }
+    }
+
+    private fun session(ctx: RequestContext): backoffice.server.auth.SessionInfo =
+        when (val st = ctx.session) {
+            is RequestContext.SessionState.Valid -> {
+                st.session
+            }
+
+            is RequestContext.SessionState.Ended -> {
+                val e = AuthController.ended(st)
+                throw ApiException(401, "SESSION_ENDED", e.message, "DENIED", mapOf("reason" to e.reason, "at" to e.at, "ip" to e.ip))
+            }
+
+            RequestContext.SessionState.None -> {
+                throw ApiException(401, "LOGIN_REQUIRED", "로그인하세요.", "DENIED")
+            }
+        }
+
+    /** BO 차단 · 계정 상태 · 비밀번호 변경 필요를 보고 등급을 낸다. 등급이 죽었으면 null */
+    private fun roleOf(
+        api: BackofficeApi,
+        ctx: RequestContext,
+        s: backoffice.server.auth.SessionInfo,
+    ): Role? {
+        // BO 차단 — owner 미만은 다음 요청부터 막는다. 세션은 두어 풀면 바로 이어 쓴다. 로그아웃은 된다.
+        // 서비스 API 는 서비스 차단만 따른다 (docs/22. 공지사항.md §5)
+        if (!backoffice.server.notice.Blocks
+                .isServiceApi(ctx.path)
+        ) {
+            checkBoBlock(s, ctx)
+        }
+        if (s.isAd) return Role.USER
+        val a = accounts.find(s.loginId) ?: throw ApiException(401, "SESSION_ENDED", "계정이 삭제되어 종료되었습니다.", "DENIED", mapOf("reason" to "DELETED"))
+        if (a.lockedReason != null) throw ApiException(401, "SESSION_ENDED", "계정이 잠겨 종료되었습니다.", "DENIED", mapOf("reason" to "LOCKED"))
+        if (!api.passwordChange && policy.mustChangePassword(a)) {
+            throw ApiException(403, "PASSWORD_CHANGE_REQUIRED", "비밀번호를 바꾼 뒤 쓸 수 있습니다.", "DENIED")
+        }
+        return a.role.takeIf { a.roleValid }
+    }
+
+    /** 등급 · 결재 권한 판정. [ctx] 가 있으면 등급 밖 호출을 이상 요청으로 표시한다 */
+    private fun permit(
+        api: BackofficeApi,
+        ctx: RequestContext?,
+        s: backoffice.server.auth.SessionInfo,
+        role: Role?,
+    ): Role {
+        if (role == null) throw ApiException.denied()
+        // 화면은 등급 밖 메뉴를 보여 주지 않는다 — 등급 밖 API 를 부르면 화면 밖에서 만든 요청이다 (docs/01. 접근 통제.md §2-3-3)
+        if (api.minRole.isNotEmpty() && api.minRole.none { it.allows(role) }) throw ApiException.denied().also { ctx?.abnormal = "ROLE" }
+        if (api.minRole.isEmpty()) throw ApiException.denied()
+
+        if (api.approval.isNotEmpty() && role == Role.USER && !access.hasValid(AccessRequests.Kind.FEATURE, api.approval, s)) {
+            throw ApiException(403, "APPROVAL_REQUIRED", "결재로 권한을 받은 뒤 쓸 수 있습니다.", "DENIED", mapOf("target" to api.approval))
+        }
+        return role
     }
 
     /**

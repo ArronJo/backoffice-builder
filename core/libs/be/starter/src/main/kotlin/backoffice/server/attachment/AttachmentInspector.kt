@@ -96,7 +96,7 @@ class AttachmentInspector {
         format: String,
     ): Checked {
         if (detected !in type.detected) throw mismatch()
-        if (!imageSlot.tryAcquire()) throw AttachmentLimits.busy()
+        SlotDeadline.queue(imageSlot)
         try {
             decode(raw, format)
         } catch (_: IOException) {
@@ -177,7 +177,7 @@ class AttachmentInspector {
         // 두 검사를 모두 통과해야 받는다 — 바이트 검사(PdfScan)는 가볍고, 해석기 검사(PdfStructure)는 표기로 숨긴 개체를 막는다 (§4-2-1 · §4-2-2).
         // 보관하는 것은 PDFBox 가 다시 저장한 결과물이다 — 검사기와 뷰어가 같은 파일을 다르게 읽는 틈을 없앤다. 결과물도 두 검사를 다시 거친다 (§4-2-3)
         PdfScan.check(raw)
-        if (!pdfSlot.tryAcquire()) throw AttachmentLimits.busy()
+        SlotDeadline.queue(pdfSlot)
         try {
             val clean = PdfStructure.rewrite(raw)
             PdfScan.check(clean)
@@ -196,7 +196,7 @@ class AttachmentInspector {
     ): Checked {
         if (detected != mime) throw mismatch()
         if (format == "jpeg" && jpegScans(raw) > AttachmentLimits.MAX_JPEG_SCANS) throw ApiException.invalid("이미지를 읽을 수 없습니다.")
-        if (!imageSlot.tryAcquire()) throw AttachmentLimits.busy()
+        SlotDeadline.queue(imageSlot)
         try {
             val decoded = decode(raw, format)
             return Checked(encode(decoded, format), mime)

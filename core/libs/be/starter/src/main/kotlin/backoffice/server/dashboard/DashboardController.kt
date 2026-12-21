@@ -3,6 +3,7 @@ package backoffice.server.dashboard
 import backoffice.server.account.Account
 import backoffice.server.account.Accounts
 import backoffice.server.account.SignupController
+import backoffice.server.account.UnlockRequestController
 import backoffice.server.audit.Alerts
 import backoffice.server.auth.MinRole
 import backoffice.server.auth.Role
@@ -186,6 +187,14 @@ class DashboardController(
             counts["online"] = sessions.onlineIds().size.toLong()
             // 디바이스 관리의 IP 차단 요청 — 확인 대기 (docs/01. 접근 통제.md §2-9)
             counts["ipRequests"] = jdbc.sql("SELECT COUNT(*) FROM bo_ip_block_request WHERE status = 'PENDING'").query(Long::class.java).single()
+            // 잠금 해제 요청 — 7일 지난 대기는 만료로 본다 (docs/03. 로그인.md §2-8-1)
+            counts["unlockRequests"] =
+                jdbc
+                    .sql(
+                        "SELECT COUNT(*) FROM bo_unlock_request WHERE status = 'PENDING' AND requested_at >= " +
+                            DbTime.minusDays(UnlockRequestController.EXPIRE_DAYS),
+                    ).query(Long::class.java)
+                    .single()
         }
         // 가입 요청 — primary-owner 만 결재한다. 7일 지난 대기는 만료로 본다 (docs/06. 사용자 관리.md §5)
         if (active == Role.PRIMARY_OWNER) {

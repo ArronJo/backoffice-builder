@@ -4,6 +4,7 @@ import backoffice.crypto.Randoms
 import backoffice.crypto.password.PasswordHasher
 import backoffice.pii.Pii
 import backoffice.pii.PiiType
+import backoffice.server.access.IpPrefix
 import backoffice.server.auth.AuthController
 import backoffice.server.auth.Envelopes
 import backoffice.server.auth.MinRole
@@ -138,13 +139,17 @@ class SignupController(
         val id = PasswordRule.normalizeId(body.loginId)
         // 대기 상한은 ID 를 보기 전에 확인한다 — 가득 찼을 때 있는 ID 와 없는 ID 의 응답이 달라지면 ID 가 있는지 알아낼 수 있다
         val waiting = jdbc.sql("SELECT COUNT(*) FROM bo_signup_request WHERE status = 'PENDING'").query(Long::class.java).single()
-        // 한 IP 의 대기는 MAX_PENDING_PER_IP 건까지 — 한 사람이 대기를 다 채워 다른 사람의 가입을 막지 못하게. ID 와 무관하게 세므로 ID 가 있는지 드러나지 않는다 (보안 스캔, 2026-12-11)
+        // 한 IP 의 대기는 MAX_PENDING_PER_IP 건까지 — 한 사람이 대기를 다 채워 다른 사람의 가입을 막지 못하게. ID 와 무관하게 세므로 ID 가 있는지 드러나지 않는다 (보안 스캔, 2026-12-11).
+        // IPv6 는 자동 차단 · 요청 횟수 제한과 같이 /64 대역째 센다 — 대역 안에서 주소만 바꿔 상한을 피하지 못하게 (보안 스캔 F13, 2026-12-21)
         val mine =
-            jdbc
-                .sql("SELECT COUNT(*) FROM bo_signup_request WHERE status = 'PENDING' AND requested_ip = ?")
-                .param(ctx.clientIp)
-                .query(Long::class.java)
-                .single()
+            sameSource(
+                jdbc
+                    .sql("SELECT requested_ip FROM bo_signup_request WHERE status = 'PENDING'")
+                    .query(String::class.java)
+                    .list()
+                    .filterNotNull(),
+                ctx.clientIp,
+            )
         if (waiting >= MAX_PENDING || mine >= MAX_PENDING_PER_IP) throw ApiException.invalid("지금은 가입 요청을 받을 수 없습니다. 관리자에게 문의하세요.")
         // 이미 있는 ID · 대기 중인 ID 의 요청도 똑같이 쌓는다 — 쌓지 않으면 대기 수(상한 MAX_PENDING)가 달라져
         // 상한에 닿는지로 ID 가 있는지 알아낼 수 있다. 있는 ID 는 승인에서 막히고 결재자가 반려한다 (docs/06. 사용자 관리.md §5-2)
@@ -291,6 +296,12 @@ class SignupController(
     }
 
     companion object {
+        /** 대기 요청 주소 가운데 [ip] 와 같은 출처(IPv4 주소 · IPv6 /64)의 수 */
+        internal fun sameSource(
+            pendingIps: List<String>,
+            ip: String,
+        ): Long = IpPrefix.key(ip).let { k -> pendingIps.count { IpPrefix.key(it) == k }.toLong() }
+
         const val PATH = "/api/auth/signup"
         const val ACTION_REQUEST = "SIGNUP_REQUEST"
         const val ACTION_APPROVE = "SIGNUP_APPROVE"

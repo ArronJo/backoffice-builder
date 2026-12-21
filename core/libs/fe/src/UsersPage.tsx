@@ -93,7 +93,7 @@ const SORT_LABELS = {
 const DEFAULT_SORT: Sort = { key: 'state', dir: 'asc' };
 
 /** 잠김 사유 → 글자 (docs/06. 사용자 관리.md §2-1) */
-function lockOf(reason: string): string {
+export function lockOf(reason: string): string {
   return reason === 'DORMANT' ? '장기 미사용' : reason === 'FAILED' ? '5회 실패' : reason === 'ADMIN' ? '관리자가 차단' : reason;
 }
 
