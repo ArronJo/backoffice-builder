@@ -25,6 +25,11 @@ class BackofficeDefaults : EnvironmentPostProcessor {
                     "spring.jpa.database-platform" to "org.hibernate.community.dialect.SQLiteDialect",
                     "spring.main.banner-mode" to "off",
                     "server.error.whitelabel.enabled" to "false",
+                    // 백엔드는 같은 장비의 화면 서버에서만 받는다. 운영에서는 화면 서버 앞에 본문을 다 받은 뒤 넘기는 프록시를 둔다 —
+                    // 느린 본문(Slowloris)은 앱 안에서 막으면 화면 서버 뒤 모든 사용자가 한 주소로 보여 전체가 막힌다 (보안 스캔 F5, 사용자 결정 2026-12-21, docs/25. 배포.md §6)
+                    "server.address" to "127.0.0.1",
+                    // 읽기 · 쓰기 한 번의 기다림 상한(톰캣 기본 60초)을 명시한다
+                    "server.tomcat.connection-timeout" to "20s",
                     "server.server-header" to "",
                     // 업로드 — 파일 하나 30MB. 임계값이 상한보다 커서 평문이 임시 파일로 디스크에 내려가지 않는다 (docs/21. 파일 저장.md §3-4 · §5)
                     "spring.servlet.multipart.max-file-size" to "30MB",
