@@ -199,6 +199,27 @@ class ArchiveScanTest {
         assertTrue(unreadable in rejected { ArchiveScan.tar(tar(link to ByteArray(0)).also { sized(it, 512) }) })
     }
 
+    @Test
+    fun `GNU 형식 tar 도 받고, 안의 이름은 똑같이 검사한다`() {
+        val inspector = AttachmentInspector()
+        val all = UploadType.entries.toSet()
+
+        // GNU tar 의 표시는 "ustar" 뒤에 빈칸 둘 · NUL 이다 — 형식 판별기가 x-gtar 로 알린다
+        fun gnu(name: String) =
+            tar(TarArchiveEntry(name) to ByteArray(1)).also {
+                "ustar  \u0000".toByteArray().copyInto(it, 257)
+                sized(it, 1)
+            }
+        assertEquals(
+            "application/x-gtar",
+            org.apache.tika
+                .Tika()
+                .detect(gnu("a.txt")),
+        )
+        assertEquals("application/x-tar", inspector.inspect("a.tar", gnu("a.txt"), all).mime)
+        assertTrue("실행할 수 있는 파일" in rejected { inspector.inspect("a.tar", gnu("a.exe"), all) })
+    }
+
     /** 첫 머리글의 크기 칸을 바꾸고 검사합을 맞춘다 */
     private fun sized(
         raw: ByteArray,

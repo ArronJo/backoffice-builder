@@ -34,7 +34,7 @@ enum class UploadType(
     CSV(listOf("csv"), Group.TEXT, "CSV", Check.TEXT, "text/csv", emptySet()),
     AI(listOf("ai"), Group.ILLUSTRATION, "일러스트레이터", Check.TYPE, "application/postscript", setOf("application/pdf", "application/postscript", "application/illustrator")),
     ZIP(listOf("zip"), Group.ARCHIVE, "ZIP 압축", Check.LIST, "application/zip", setOf("application/zip", "application/x-tika-ooxml")),
-    TAR(listOf("tar"), Group.ARCHIVE, "TAR 묶음", Check.LIST, "application/x-tar", setOf("application/x-tar")),
+    TAR(listOf("tar"), Group.ARCHIVE, "TAR 묶음", Check.LIST, "application/x-tar", setOf("application/x-tar", "application/x-gtar")),
     SEVEN_Z(listOf("7z"), Group.ARCHIVE, "7z 압축", Check.LIST, "application/x-7z-compressed", setOf("application/x-7z-compressed")),
     OGG(listOf("ogg"), Group.AUDIO, "OGG 소리", Check.TYPE, "audio/ogg", setOf("application/ogg", "audio/ogg", "audio/vorbis", "audio/opus", "video/ogg")),
     ;
