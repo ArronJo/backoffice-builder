@@ -50,6 +50,34 @@ class Envelopes(
         sealed: Sealed?,
         aad: String,
     ): Map<String, String> {
+        val (values, nonce) = read(sealed, aad)
+        val used = jdbc.sql("DELETE FROM bo_login_nonce WHERE nonce = ? AND expires_at > ${DbTime.NOW}").param(nonce).update()
+        if (used != 1) throw ApiException(400, "NONCE", "요청이 만료되었습니다. 다시 시도하세요.", REJECTED_NONCE)
+        // 요청이 실패해 되돌려져도 번호는 지운다 — 되살아나면 같은 봉투를 유효 시간 안에 다시 쓸 수 있다
+        currentContext()?.afterRollback?.add { jdbc.sql("DELETE FROM bo_login_nonce WHERE nonce = ?").param(nonce).update() }
+        return values - "nonce"
+    }
+
+    /** 번호를 쓰지 않고 안을 본다 — 트랜잭션 전에 비밀번호 해시를 계산할 때만. 열 수 없거나 번호가 살아 있지 않으면 null ([open] 이 거절한다) */
+    fun peek(
+        sealed: Sealed,
+        aad: String,
+    ): Map<String, String>? {
+        val (values, nonce) = runCatching { read(sealed, aad) }.getOrNull() ?: return null
+        val alive =
+            jdbc
+                .sql("SELECT COUNT(*) FROM bo_login_nonce WHERE nonce = ? AND expires_at > ${DbTime.NOW}")
+                .param(nonce)
+                .query(Int::class.java)
+                .single()
+        return if (alive == 1) values - "nonce" else null
+    }
+
+    /** 봉투를 풀어 값들과 1회용 번호를 읽는다 */
+    private fun read(
+        sealed: Sealed?,
+        aad: String,
+    ): Pair<Map<String, String>, ByteArray> {
         if (sealed == null) throw ApiException.invalid("요청이 올바르지 않습니다.")
         val plain =
             runCatching { kx.open(sealed.kem, sealed.iv, sealed.data, aad) }
@@ -59,11 +87,7 @@ class Envelopes(
         if (node == null || !node.isObject || node.properties().any { (_, v) -> !v.isString }) throw ApiException(400, "ENVELOPE", "요청을 확인할 수 없습니다. 다시 시도하세요.", REJECTED_ENVELOPE)
         val values = node.properties().associate { (k, v) -> k to v.stringValue() }
         val nonce = values["nonce"]?.let(Randoms::decodeToken) ?: throw ApiException(400, "NONCE", "요청이 만료되었습니다. 다시 시도하세요.", REJECTED_NONCE)
-        val used = jdbc.sql("DELETE FROM bo_login_nonce WHERE nonce = ? AND expires_at > ${DbTime.NOW}").param(nonce).update()
-        if (used != 1) throw ApiException(400, "NONCE", "요청이 만료되었습니다. 다시 시도하세요.", REJECTED_NONCE)
-        // 요청이 실패해 되돌려져도 번호는 지운다 — 되살아나면 같은 봉투를 유효 시간 안에 다시 쓸 수 있다
-        currentContext()?.afterRollback?.add { jdbc.sql("DELETE FROM bo_login_nonce WHERE nonce = ?").param(nonce).update() }
-        return values - "nonce"
+        return values to nonce
     }
 
     private fun currentContext(): RequestContext? = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request?.let(RequestContext::current)

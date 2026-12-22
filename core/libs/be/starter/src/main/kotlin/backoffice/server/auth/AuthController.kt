@@ -37,6 +37,7 @@ class AuthController(
     private val envelopes: Envelopes,
     private val accounts: Accounts,
     private val hasher: PasswordHasher,
+    private val hashes: HashAhead,
     private val sessions: Sessions,
     private val device: DeviceInfo,
     private val writer: AuditWriter,
@@ -44,9 +45,6 @@ class AuthController(
     private val ad: ObjectProvider<AdDirectory>,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
-
-    /** 없는 ID 에도 비밀번호 검증 한 번만큼 시간을 쓴다 — 응답 시간으로 ID 가 있는지 알아내지 못하게 (docs/03. 로그인.md §2-7-1) */
-    private val dummyHash: String by lazy { hasher.hash(Randoms.tempPassword()) }
 
     @EventListener(ApplicationReadyEvent::class)
     fun announce() {
@@ -103,17 +101,17 @@ class AuthController(
         // ASCII 밖 글자는 ID 로 받지 않는다 — 소문자로 바꾸면 ASCII 가 되는 글자(켈빈 기호 U+212A → k)로 기록에는 'ID 형식 아님' 을 남기고
         // 실제 계정에 비밀번호를 대입할 수 있다. 응답 시간은 계정이 없을 때와 같게 해시 확인을 한 번 한다
         if (body.loginId.any { it.code > ASCII_MAX }) {
-            hasher.matches(password, dummyHash)
+            hashes.matches(password, hashes.dummyHash)
             throw failed()
         }
         val account = accounts.find(id)
         if (account == null) {
-            hasher.matches(password, dummyHash)
+            hashes.matches(password, hashes.dummyHash)
             return adLogin(id, password, ctx, req)
         }
         // 잠긴 계정 · 장기 미사용 계정은 비밀번호가 틀려도 잠김을 알린다 (docs/03. 로그인.md §2-8 — 그 ID 가 있다는 것이 드러나는 것은 받아들인다).
         // 다만 응답 시간은 같게 한다 — 판정 전에 해시 확인을 늘 한 번 한다 (§2-7-1)
-        val verdict = hasher.verify(password, account.passwordHash)
+        val verdict = hashes.verify(password, account.passwordHash)
         refuseLocked(account, ctx)
         if (verdict != PasswordHasher.Verdict.MATCH) {
             // 페퍼가 설정에 없는 계정도 비밀번호 틀림과 같은 응답 · 같은 횟수 증가 — 계정이 있는지 · 어떤 상태인지 응답으로 알아내지 못하게.

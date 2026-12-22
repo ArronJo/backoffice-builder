@@ -89,6 +89,10 @@ class RequestContext(
     /** 응답이 원문 보기 1회 권한으로 나가는가 (docs/07. 개인정보 처리.md §4-7) */
     var reveal = false
 
+    /** 트랜잭션 전에 끝내 둔 것 ([BeforeTx]) — 비밀번호 해시 판정 · 감사 체인 검증 결과 */
+    var hashes: backoffice.server.auth.HashAhead.Done? = null
+    var chainVerified: backoffice.server.audit.ChainChecks.VerifyResult? = null
+
     /** 기록을 남기지 못했을 때 화면에 보일 문구 — 다운로드는 따로 정해져 있다 (docs/07. 개인정보 처리.md §7-2) */
     var auditFailedMessage: String? = null
 

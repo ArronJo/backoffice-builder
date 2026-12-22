@@ -4,6 +4,7 @@ import backoffice.crypto.password.PasswordHasher
 import backoffice.server.Browser
 import backoffice.server.TestKeys
 import backoffice.server.account.Accounts
+import backoffice.server.auth.HashAhead
 import backoffice.server.auth.Role
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -15,6 +16,7 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.nio.file.Files
+import java.util.concurrent.Executors
 
 /** 보안 점검(2026-12-22)에서 고친 것 — 직원 이름 · 거절한 업로드 기록 · 그림 여러 장 · 사번 글자 */
 @SpringBootTest(classes = [Application::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -24,6 +26,7 @@ class ReviewFixTest {
         @DynamicPropertySource
         fun props(r: DynamicPropertyRegistry) {
             TestKeys.register(r, Files.createTempDirectory("review-fix").resolve("t.db"))
+            r.add("backoffice.rate.before-login-per-minute") { "100000" }
         }
 
         const val PW = "Test!2026aa"
@@ -36,6 +39,8 @@ class ReviewFixTest {
     @Autowired lateinit var hasher: PasswordHasher
 
     @Autowired lateinit var jdbc: JdbcClient
+
+    @Autowired lateinit var hashes: HashAhead
 
     private fun who(
         id: String,
@@ -89,5 +94,61 @@ class ReviewFixTest {
             assertEquals(400, r.status, r.toString())
         }
         assertEquals(200, owner.post("/api/users/create", mapOf("loginId" to "made0009", "employeeNo" to "A-12.3_4", "name" to "가나", "deptCode" to "D1", "role" to "USER")).status)
+    }
+
+    @Test
+    fun `비밀번호 해시는 DB 쓰기 잠금을 잡기 전에 계산한다 — 로그인 · 잠금 해제 요청 · 비밀번호 확인 · 변경`() {
+        val owner = who("owner204", Role.OWNER, "직원")
+        who("user2041", Role.USER, "직원")
+        val before = hashes.insideTx.get()
+
+        fun login(
+            id: String,
+            pw: String,
+            path: String = "/api/auth/login",
+        ) = Browser(port).let { it.post(path, mapOf("loginId" to id, "sealed" to it.seal(path, mapOf("password" to pw)))) }
+
+        assertEquals(200, login("user2041", PW).status)
+        assertEquals(401, login("user2041", "Wrong!2026aa").status)
+        assertEquals(401, login("nobody2041", PW).status)
+        // 잠긴 계정 — 맞은 비밀번호만 해제 요청이 된다
+        assertEquals(200, owner.post("/api/users/lock", mapOf("loginId" to "user2041")).status)
+        assertEquals("ACCOUNT_LOCKED", login("user2041", PW).code())
+        for (pw in listOf("Wrong!2026aa", PW)) assertEquals(200, login("user2041", pw, "/api/auth/unlock-request").status)
+        assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM bo_unlock_request WHERE login_id = 'user2041'").query(Int::class.java).single())
+
+        fun change(
+            current: String,
+            next: String,
+        ) = "/api/password/change".let { owner.post(it, mapOf("sealed" to owner.seal(it, mapOf("current" to current, "next" to next, "confirm" to next)))) }
+
+        assertEquals("PASSWORD_MISMATCH", change("Wrong!2026aa", "Next!2026bb").code())
+        assertEquals(400, change(PW, PW).status)
+        assertEquals(200, change(PW, "Next!2026bb").status)
+        assertEquals(200, login("owner204", "Next!2026bb").status)
+        assertEquals(before, hashes.insideTx.get(), "잠금을 쥔 채 해시를 계산했다")
+    }
+
+    @Test
+    fun `로그인 실패가 몰려도 로그인한 사람의 요청은 곧바로 끝난다`() {
+        val owner = who("owner205", Role.OWNER, "직원")
+        val flood = Executors.newFixedThreadPool(24)
+        try {
+            // 봉투는 미리 만들어 둔다 — 몰리는 동안에는 서버의 해시 계산만 남게
+            val ready =
+                (1..24).map { i ->
+                    val b = Browser(port)
+                    b to mapOf("loginId" to "ghost$i", "sealed" to b.seal("/api/auth/login", mapOf("password" to PW)))
+                }
+            val sent = ready.map { (b, body) -> flood.submit<Int> { b.post("/api/auth/login", body).status } }
+            val t0 = System.nanoTime()
+            assertEquals(200, owner.post("/api/users/list").status)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            assertTrue(ms < 1500, "${ms}ms")
+            assertTrue(sent.map { it.get() }.all { it == 401 || it == 503 || it == 429 || it == 403 }, sent.map { it.get() }.toString())
+        } finally {
+            flood.shutdownNow()
+            jdbc.sql("DELETE FROM bo_ip_block").update()
+        }
     }
 }

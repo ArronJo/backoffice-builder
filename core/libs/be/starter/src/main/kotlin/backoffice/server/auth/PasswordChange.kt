@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController
 @RestController
 class PasswordChange(
     private val accounts: Accounts,
-    private val hasher: PasswordHasher,
+    private val hashes: HashAhead,
     private val envelopes: Envelopes,
     private val sessions: Sessions,
     private val writer: AuditWriter,
@@ -41,7 +41,7 @@ class PasswordChange(
         if (s.isAd) throw ApiException.denied("그룹웨어 계정의 비밀번호는 그룹웨어에서 바꿉니다.")
         val account = accounts.find(s.loginId) ?: throw ApiException.denied()
         val secret = envelopes.open(body.sealed, "/api/password/change")
-        val verdict = hasher.verify(secret["current"].orEmpty(), account.passwordHash)
+        val verdict = hashes.verify(secret["current"].orEmpty(), account.passwordHash)
         if (verdict == PasswordHasher.Verdict.UNKNOWN_PEPPER) throw pepperMissing()
         if (verdict != PasswordHasher.Verdict.MATCH) {
             // 실패 횟수는 이 트랜잭션 안에서 올리고 실패 기록과 함께 남긴다 — 동시 요청이 옛 횟수를 읽지 못하게 (docs/04. 비밀번호.md §4-6)
@@ -56,8 +56,8 @@ class PasswordChange(
         val next = secret["next"].orEmpty()
         if (next != secret["confirm"]) throw ApiException.invalid("새 비밀번호 확인이 일치하지 않습니다.")
         PasswordRule.violations(next).firstOrNull()?.let { throw ApiException.invalid("비밀번호 규칙: $it") }
-        checkReuse(hasher, account, next)
-        accounts.changePassword(s.loginId, hasher.hash(next))
+        checkReuse(hashes::matches, account, next)
+        accounts.changePassword(s.loginId, hashes.hash(next))
         ctx.issuedSessionToken = sessions.rotate(s.idHash)
         ctx.account = accounts.find(s.loginId)!!.snapshot()
         return mapOf("message" to "비밀번호를 바꿨습니다.")
@@ -75,12 +75,12 @@ class PasswordChange(
          * 예전 페퍼로 만든 이력도 그 페퍼가 설정에 있으면 확인된다. 설정에서 뺀 페퍼의 이력은 확인할 수 없어 걸리지 않는다 (10. 암호화/04 §4-3-2).
          */
         fun checkReuse(
-            hasher: PasswordHasher,
+            matches: (String, String) -> Boolean,
             account: Account,
             next: String,
         ) {
             val used = listOfNotNull(account.passwordHash, account.previousHash1, account.previousHash2)
-            if (used.any { hasher.matches(next, it) }) throw ApiException.invalid("최근에 쓴 비밀번호는 다시 쓸 수 없습니다.")
+            if (used.any { matches(next, it) }) throw ApiException.invalid("최근에 쓴 비밀번호는 다시 쓸 수 없습니다.")
         }
     }
 }

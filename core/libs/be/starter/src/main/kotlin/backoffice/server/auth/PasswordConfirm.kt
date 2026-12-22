@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component
 @Component
 class PasswordConfirm(
     private val accounts: Accounts,
-    private val hasher: PasswordHasher,
+    private val hashes: HashAhead,
     private val sessions: Sessions,
     private val ad: ObjectProvider<AdDirectory>,
     private val writer: AuditWriter,
@@ -34,7 +34,7 @@ class PasswordConfirm(
                 adCheck(ctx, s.loginId, password)
             } else {
                 val a = accounts.find(s.loginId) ?: throw ApiException.denied()
-                val verdict = hasher.verify(password, a.passwordHash)
+                val verdict = hashes.verify(password, a.passwordHash)
                 if (verdict == PasswordHasher.Verdict.UNKNOWN_PEPPER) throw PasswordChange.pepperMissing()
                 if (verdict != PasswordHasher.Verdict.MATCH) {
                     // 실패 횟수는 이 트랜잭션 안에서 올리고 실패 기록과 함께 남긴다 — 동시 요청이 옛 횟수를 읽지 못하게 (docs/04. 비밀번호.md §4-6)

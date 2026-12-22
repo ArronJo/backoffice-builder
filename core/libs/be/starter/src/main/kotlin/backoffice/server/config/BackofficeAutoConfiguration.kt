@@ -15,6 +15,7 @@ import backoffice.server.web.ApiFilter
 import backoffice.server.web.AuthInterceptor
 import backoffice.server.web.ClientIp
 import backoffice.server.web.IpGateFilter
+import backoffice.server.web.Preparations
 import org.springframework.beans.factory.BeanFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.AutoConfiguration
@@ -78,10 +79,11 @@ class BackofficeAutoConfiguration {
         accounts: backoffice.server.account.Accounts,
         auth: ObjectProvider<AuthInterceptor>,
         attachments: ObjectProvider<Attachments>,
+        preparations: Preparations,
     ): FilterRegistrationBean<ApiFilter> {
         val r =
             FilterRegistrationBean(
-                ApiFilter(clientIp, sessions, aggregates, writer, catalog, props, deviceInfo, txm, guard, blocks, service, accounts, auth, attachments),
+                ApiFilter(clientIp, sessions, aggregates, writer, catalog, props, deviceInfo, txm, guard, blocks, service, accounts, auth, attachments, preparations),
             )
         r.addUrlPatterns("/api/*")
         r.order = Ordered.HIGHEST_PRECEDENCE + FILTER_ORDER

@@ -3,7 +3,10 @@ package backoffice.server.audit
 import backoffice.server.auth.MinRole
 import backoffice.server.web.ApiException
 import backoffice.server.web.BackofficeApi
+import backoffice.server.web.BeforeTx
 import backoffice.server.web.Page
+import backoffice.server.web.RequestContext
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -19,7 +22,7 @@ import java.time.ZoneId
 class AuditController(
     private val jdbc: JdbcClient,
     private val checks: ChainChecks,
-) {
+) : BeforeTx {
     private val json =
         tools.jackson.databind.json.JsonMapper
             .builder()
@@ -123,12 +126,21 @@ class AuditController(
 
     /** 지금 체인 검증 — 어긋난 줄을 찾아도 요청 자체는 성공이고, 결과는 ok · firstBad 로 준다 (§5-9) */
     @BackofficeApi(minRole = [MinRole.AUDITOR, MinRole.OWNER])
-    @PostMapping("/api/audit/verify")
-    fun verify(): ChainChecks.VerifyResult =
-        checks.verifyIfIdle()
+    @PostMapping(VERIFY_PATH)
+    fun verify(req: HttpServletRequest): ChainChecks.VerifyResult =
+        RequestContext.of(req).chainVerified
             ?: throw ApiException(409, "VERIFY_RUNNING", "체인 검증이 이미 진행 중입니다. 잠시 뒤 다시 시도하세요.", "REJECTED_DUPLICATE")
 
+    /** 전체 체인을 읽는 일이라 트랜잭션 전에 한다 — 안에서 하면 읽는 동안 다른 모든 쓰기가 밀린다. 이미 도는 중이면 [verify] 가 409 로 답한다 */
+    override fun before(
+        ctx: RequestContext,
+        admitted: Boolean,
+    ) {
+        if (admitted && ctx.path == VERIFY_PATH) ctx.chainVerified = checks.verifyIfIdle()
+    }
+
     private companion object {
+        const val VERIFY_PATH = "/api/audit/verify"
         val YEARS = 2000..9999
     }
 }

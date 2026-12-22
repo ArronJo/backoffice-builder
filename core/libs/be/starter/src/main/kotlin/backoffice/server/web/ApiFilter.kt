@@ -53,6 +53,7 @@ class ApiFilter(
     private val accounts: backoffice.server.account.Accounts,
     private val auth: org.springframework.beans.factory.ObjectProvider<AuthInterceptor>,
     private val attachments: org.springframework.beans.factory.ObjectProvider<backoffice.server.attachment.Attachments>,
+    private val preparations: Preparations,
 ) : OncePerRequestFilter() {
     /** 세션 쿠키 이름 · Secure — 설정으로 나뉜다 (docs/03. 로그인.md §6-11-1) */
     private val cookieName = if (props.session.secureCookie) Sessions.COOKIE else Sessions.COOKIE_PLAIN
@@ -135,7 +136,13 @@ class ApiFilter(
         }
         try {
             if (upload) readParts(ctx, request)
-            process(ctx, wrapped, buffered, chain)
+            // 느린 계산은 쓰기 잠금을 잡기 전에 끝낸다
+            val refusal = if (upload) null else preparations.run(ctx, request)
+            if (refusal == null) {
+                process(ctx, wrapped, buffered, chain)
+            } else {
+                reject(ctx, buffered, refusal.status, refusal.code, refusal.message, refusal.result)
+            }
         } finally {
             slot?.give()
         }

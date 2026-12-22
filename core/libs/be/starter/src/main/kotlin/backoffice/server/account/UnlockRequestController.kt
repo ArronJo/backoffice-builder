@@ -1,9 +1,9 @@
 package backoffice.server.account
 
-import backoffice.crypto.Randoms
 import backoffice.crypto.password.PasswordHasher
 import backoffice.server.auth.AuthController
 import backoffice.server.auth.Envelopes
+import backoffice.server.auth.HashAhead
 import backoffice.server.auth.MinRole
 import backoffice.server.auth.PasswordRule
 import backoffice.server.auth.Role
@@ -27,13 +27,10 @@ import org.springframework.web.bind.annotation.RestController
 class UnlockRequestController(
     private val jdbc: JdbcClient,
     private val accounts: Accounts,
-    private val hasher: PasswordHasher,
+    private val hashes: HashAhead,
     private val envelopes: Envelopes,
     private val users: UsersController,
 ) {
-    /** 없는 ID 에도 비밀번호 검증 한 번만큼 시간을 쓴다 (docs/03. 로그인.md §2-7-1) */
-    private val dummyHash: String by lazy { hasher.hash(Randoms.tempPassword()) }
-
     data class Review(
         val id: String,
         val loginId: String,
@@ -78,7 +75,7 @@ class UnlockRequestController(
         // ASCII 밖 글자는 ID 로 받지 않는다 (로그인과 같은 이유)
         val account = if (id.isEmpty() || body.loginId.any { it.code > ASCII_MAX }) null else accounts.find(id)
         // 해시 확인은 언제나 한 번 — 응답 시간으로 ID 가 있는지 알아내지 못하게
-        val match = hasher.verify(password, account?.passwordHash ?: dummyHash) == PasswordHasher.Verdict.MATCH
+        val match = hashes.verify(password, account?.passwordHash ?: hashes.dummyHash) == PasswordHasher.Verdict.MATCH
         if (match && account != null && requestable(account)) {
             // 대기 줄은 계정마다 하나 — 고유 색인(V31)이 동시에 온 요청도 막는다
             jdbc

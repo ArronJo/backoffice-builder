@@ -125,7 +125,7 @@ class Registration(
         val secret = envelopes.open(body.sealed, "/api/auth/registration/reset")
         checkCode(secret["code"].orEmpty(), ctx)
         val password = checkPassword(secret)
-        PasswordChange.checkReuse(hasher, po, password)
+        PasswordChange.checkReuse(hasher::matches, po, password)
         accounts.changePassword(po.loginId, hasher.hash(password))
         accounts.finishReset(po.loginId)
         sessions.endFor(po.loginId, Sessions.EndReason.PASSWORD_RESET)
