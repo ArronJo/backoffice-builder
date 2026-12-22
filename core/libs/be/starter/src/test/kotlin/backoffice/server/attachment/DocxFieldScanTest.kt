@@ -1,12 +1,14 @@
 package backoffice.server.attachment
 
 import backoffice.server.web.ApiException
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.random.Random
 
 /** docx 필드 검사 — 호환 표기(mc:*)로 건너뛰게 하는 우회와, 글상자 속 필드가 든 보통 문서 (docs/21. 파일 저장.md §4-6-4) */
 class DocxFieldScanTest {
@@ -108,6 +110,27 @@ class DocxFieldScanTest {
     }
 
     @Test
+    fun `공백뿐인 바깥 코드에 이어지는 안쪽 결과는 첫 낱말로 보고, 글자가 있는 바깥 코드 뒤의 결과는 첫 낱말로 보지 않는다`() {
+        val link = "INCLUDEPICTURE \"http://evil.example/a.png\" " + "a".repeat(70_000)
+
+        fun nested(outer: String) = p(fc("begin"), ins(outer), field(" QUOTE x ", t(link)), fc("separate"), fc("end"))
+        rejected(docx(nested(" \t ")))
+        accepted(docx(nested(" QUOTE ")))
+    }
+
+    @Test
+    fun `공백뿐인 바깥 코드 아래 결과 글자가 많아도 바깥 코드를 글자마다 다시 훑지 않는다`() {
+        // 글자를 섞어 눌림 비율 상한 아래로 둔다 — 전: 결과 글자(w:t) 하나마다 공백 65,000자 코드를 처음부터 다시 훑었다 (보안 점검 F6)
+        val rnd = Random(1)
+        val many = StringBuilder().apply { repeat(400_000) { append("<w:t>").append('a' + rnd.nextInt(26)).append("</w:t>") } }
+        val raw = docx(p(fc("begin"), ins(" ".repeat(65_000)), fc("begin"), ins(" QUOTE x "), fc("separate"), many.toString(), fc("end"), fc("separate"), fc("end")))
+        val t = System.nanoTime()
+        accepted(raw)
+        val ms = (System.nanoTime() - t) / 1_000_000
+        assertTrue(ms < 5000, "${ms}ms")
+    }
+
+    @Test
     fun `코드 자리의 w t 와 fldSimple 결과도 바깥 필드의 코드로 본다`() {
         rejected(docx(p(fc("begin"), t("DDEAUTO c:\\a.exe"), fc("separate"), fc("end"))))
         rejected(docx(p(fc("begin"), ins("DD"), "<w:fldSimple w:instr=\"QUOTE x\">${t("EAUTO c:\\a.exe")}</w:fldSimple>", fc("end"))))
@@ -146,5 +169,12 @@ class DocxFieldScanTest {
         const val WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
         const val A = "http://schemas.openxmlformats.org/drawingml/2006/main"
         const val V = "urn:schemas-microsoft-com:vml"
+    }
+
+    @Test
+    fun `바깥 자료를 불러오는 DATABASE · INCLUDE · RD 필드도 거절한다`() {
+        for (code in listOf(" DATABASE \\d x.xlsx \\s x ", " include x.docx ", " RD x.docx ")) rejected(docx(field(code)))
+        // 이름이 비슷한 낱말은 받는다
+        accepted(docx(field(" DATABASES ") + field(" PAGE ")))
     }
 }

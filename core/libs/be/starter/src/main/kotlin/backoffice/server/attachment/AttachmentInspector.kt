@@ -443,6 +443,19 @@ class AttachmentInspector {
 
             /** 상한을 넘어 앞쪽을 잘라 냈다 — 첫 낱말(LINKED)은 자를 때 이미 봤다 */
             var cut = false
+
+            /** 앞에서부터 공백뿐이라고 확인한 길이 — 잘리기 전에는 글자가 뒤에만 붙으므로 확인한 앞쪽은 다시 보지 않는다 */
+            private var blankTo = 0
+
+            /**
+             * 잘리지 않았고 아직 공백뿐이다 — 다음에 붙는 글자가 첫 낱말이다 (`text.isBlank() && !cut` 와 같다).
+             * 결과 글자가 올 때마다 바깥 코드 전체를 다시 훑으면 공백으로 채운 코드 하나로 CPU 를 오래 쓴다 (보안 점검 F6, 2026-12-22)
+             */
+            fun blank(): Boolean {
+                if (cut) return false
+                while (blankTo < text.length && text[blankTo].isWhitespace()) blankTo++
+                return blankTo == text.length
+            }
         }
 
         private class Field(
@@ -539,7 +552,7 @@ class AttachmentInspector {
                 !top.inResult -> append(top.code, ch, start, length, !top.code.cut)
 
                 // 결과 글자는 바깥 코드가 될 때만 모은다. 바깥 코드가 비어 있으면 이 결과가 그 첫 낱말이다
-                text > 0 && top.feeds && parent != null -> append(top.result, ch, start, length, parent.code.text.isBlank() && !parent.code.cut)
+                text > 0 && top.feeds && parent != null -> append(top.result, ch, start, length, parent.code.blank())
             }
         }
 
@@ -628,7 +641,7 @@ class AttachmentInspector {
             val FIELD_PARTS = setOf("fldChar", "instrText", "delInstrText", "fldSimple")
 
             /** 열 때 다른 파일 · 주소를 읽어 오는 필드 — 필드 종류는 코드의 첫 낱말이다 */
-            val LINKED = Regex("(?i)^\\s*(INCLUDEPICTURE|INCLUDETEXT|IMPORT|LINK)(\\s|\"|\$)")
+            val LINKED = Regex("(?i)^\\s*(INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DATABASE|RD)(\\s|\"|\$)")
             val DDE = Regex("(?i)(^|[^\\p{L}\\p{N}_])DDE(AUTO)?(\$|[^\\p{L}\\p{N}_])")
         }
     }

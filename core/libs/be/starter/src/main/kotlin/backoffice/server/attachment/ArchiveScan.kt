@@ -3,7 +3,6 @@ package backoffice.server.attachment
 import backoffice.server.web.ApiException
 import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
-import org.apache.commons.compress.archivers.sevenz.SevenZMethod
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
@@ -84,7 +83,6 @@ internal object ArchiveScan {
                     var n = 0
                     for (e in f.entries) {
                         if (++n > MAX_ENTRIES) throw tooMany()
-                        if (e.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true) throw encrypted()
                         entry(e.name)
                         if (e.hasWindowsAttributes && sevenZLink(e.windowsAttributes, e.isDirectory)) throw link()
                     }
@@ -120,13 +118,18 @@ internal object ArchiveScan {
         }
         // 폴더 구분은 압축의 `/` 만 — 메일 첨부 이름은 폴더가 없다. 조각마다 파일 이름 글자 규칙 (§4-10)
         (if (where == "압축 파일") n.split('/') else listOf(n)).forEach { FileNames.check(it, "$where 안의 ") }
+        // macOS 앱 · 설치 묶음은 파일이 아니라 폴더다 — 지나는 폴더 이름도 본다 (보안 점검 F23)
+        n.split('/').map(::extension).firstOrNull { it in BUNDLES }?.let {
+            throw ApiException.invalid("$where 안에 실행할 수 있는 파일(.$it)이 있어 올릴 수 없습니다.")
+        }
         if (n.endsWith("/")) return
-        // Windows 는 끝의 점 · 빈칸을 지우고 연다 — `a.exe.` 도 실행 파일이다
-        val last = n.substringAfterLast('/').trimEnd('.', ' ').lowercase()
-        val ext = last.substringAfterLast('.', "")
+        val ext = extension(n.substringAfterLast('/'))
         if (ext in EXECUTABLE) throw ApiException.invalid("$where 안에 실행할 수 있는 파일(.$ext)이 있어 올릴 수 없습니다.")
         if (ext in ARCHIVES) throw ApiException.invalid("$where 안에 ${if (where == "압축 파일") "다른 " else ""}압축 파일(.$ext)이 있어 올릴 수 없습니다. 안의 내용을 확인할 수 없습니다.")
     }
+
+    /** Windows 는 끝의 점 · 빈칸을 지우고 연다 — `a.exe.` 도 실행 파일이다 */
+    private fun extension(name: String) = name.trimEnd('.', ' ').lowercase().substringAfterLast('.', "")
 
     private fun unreadable() = ApiException.invalid("압축 파일을 읽을 수 없습니다.")
 
@@ -148,6 +151,8 @@ internal object ArchiveScan {
     /**
      * 실행 · 스크립트 · 설치 · 바로가기 · 매크로 문서 · 브라우저가 실행하는 문서.
      * 매크로를 담을 수 있는 옛 오피스 · Visio · OneNote · Access · Project · OpenDocument · 웹 쿼리 · Outlook 형식도 넣는다 (2026-12-21, 보안 점검 F16).
+     * Windows 가 두 번 눌러 여는 설치 · 원격 접속 · 검색 바로가기 · 테마 형식도 넣는다 (2026-12-22, 보안 점검 F16).
+     * Python 소스(py 등) · 인증서(cer · crt · der)는 업무로 주고받으므로 넣지 않는다 (사용자 결정, 2026-12-22).
      * 매크로가 없는 OOXML(docx · xlsx · pptx) · xml 은 넣지 않는다. pub(Publisher)은 SSH 공개 키 이름과 겹쳐 넣지 않는다.
      */
     val EXECUTABLE =
@@ -287,7 +292,57 @@ internal object ArchiveScan {
             "deploy",
             "msg",
             "oft",
+            "application",
+            "xbap",
+            "appxbundle",
+            "msixbundle",
+            "appinstaller",
+            "msu",
+            "mst",
+            "diagcab",
+            "wsb",
+            "jnlp",
+            "ps1xml",
+            "psc1",
+            "library-ms",
+            "searchconnector-ms",
+            "search-ms",
+            "settingcontent-ms",
+            "appcontent-ms",
+            "website",
+            "rdp",
+            "theme",
+            "themepack",
+            "deskthemepack",
+            "xht",
+            "shtml",
+            "shtm",
+            "mpkg",
+            "workflow",
+            "kext",
+            "prefpane",
+            "odg",
+            "odf",
+            "odm",
+            "ott",
+            "ots",
+            "otp",
+            "otg",
+            "fodt",
+            "fods",
+            "fodp",
+            "fodg",
+            "sxw",
+            "sxc",
+            "sxi",
+            "sxd",
+            "vdx",
+            "vsx",
+            "vtx",
         )
+
+    /** macOS 가 폴더째로 실행 · 설치하는 묶음 */
+    private val BUNDLES = setOf("app", "pkg", "mpkg", "workflow", "kext", "prefpane")
 
     /** 안을 볼 수 없는 압축 — 한 겹만 본다 */
     val ARCHIVES = setOf("zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "z", "lz", "lzma", "zst", "cab", "arj", "lzh", "ace", "alz", "egg")

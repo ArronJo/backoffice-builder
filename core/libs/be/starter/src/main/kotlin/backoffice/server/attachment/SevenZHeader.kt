@@ -125,7 +125,10 @@ internal object SevenZHeader {
         }
         need(nid != ADDITIONAL_STREAMS_INFO)
         if (nid == MAIN_STREAMS_INFO) {
-            streams(h, Streams(fileSize))
+            val s = Streams(fileSize)
+            streams(h, s)
+            // 머리글은 두고 내용만 암호화한 7z — Commons Compress 의 목록에는 암호 여부가 나오지 않는다 (보안 점검 F19)
+            if (s.folders.any { f -> f.coders.any { it.id.contentEquals(AES) } }) throw PasswordRequiredException("7z")
             nid = u8(h)
         }
         if (nid == FILES_INFO) count(h)
@@ -156,6 +159,7 @@ internal object SevenZHeader {
         val folders = ArrayList<Folder>()
         var inStreams = 0L
         var outStreams = 0L
+        var coders = 0L
     }
 
     /** sanityCheckStreamsInfo */
@@ -229,13 +233,16 @@ internal object SevenZHeader {
         need(nid == END)
     }
 
-    /** sanityCheckFolder — 단계 수 · 입출력 수를 [MAX_COUNT] 로 묶는다 */
+    /** sanityCheckFolder — 단계 수(폴더 전체 합계 포함) · 입출력 수를 [MAX_COUNT] 로 묶는다 */
     private fun folder(
         h: ByteBuffer,
         s: Streams,
     ): Folder {
         val n = count(h)
         need(n > 0)
+        // 입출력 0개짜리 단계는 입출력 합계에 잡히지 않으므로 단계 수 합계를 단계 객체를 만들기 전에 묶는다
+        s.coders += n
+        need(s.coders <= MAX_COUNT)
         var ins = 0L
         var outs = 0L
         val coders =

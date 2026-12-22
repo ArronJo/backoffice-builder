@@ -21,7 +21,7 @@ internal object ZipLayout {
         val method: Int,
         val compressedSize: Int,
         val dataStart: Int,
-        /** Unix 에서 만든 항목이고 바깥 속성의 파일 종류가 심볼릭 링크(S_IFLNK) — 압축 검사가 거절한다 (docs/21. 파일 저장.md §4-9-6) */
+        /** 심볼릭 링크 — 만든 곳과 관계없이 바깥 속성의 파일 종류나 추가 칸이 링크를 가리킨다. 압축 검사가 거절한다 (docs/21. 파일 저장.md §4-9-6) */
         val link: Boolean,
     )
 
@@ -58,7 +58,10 @@ internal object ZipLayout {
             val dataStart = localData(raw, local.toInt(), at, nameLength, size, dirStart)
             val dataEnd = dataStart + size
             require(dataEnd <= dirStart)
-            val link = u16(raw, at + DIR_MADE_BY) ushr 8 == HOST_UNIX && (u32(raw, at + DIR_EXTERNAL) ushr 16).toInt() and S_IFMT == S_IFLNK
+            val link =
+                (u32(raw, at + DIR_EXTERNAL) ushr 16).toInt() and S_IFMT == S_IFLNK ||
+                    linkExtra(raw, at + DIR_FIXED + nameLength, u16(raw, at + DIR_EXTRA_LENGTH)) ||
+                    linkExtra(raw, local.toInt() + LOCAL_FIXED + nameLength, u16(raw, local.toInt() + LOCAL_EXTRA_LENGTH))
             out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt(), link)
             next = dataEnd + descriptorLength(raw, local.toInt(), dataEnd.toInt(), dirStart.toInt())
             at += DIR_FIXED + nameLength + u16(raw, at + DIR_EXTRA_LENGTH) + u16(raw, at + DIR_COMMENT_LENGTH)
@@ -126,6 +129,33 @@ internal object ZipLayout {
             require(id != EXTRA_UNICODE_PATH && at + EXTRA_HEAD + size <= end)
             at += EXTRA_HEAD + size
         }
+    }
+
+    /**
+     * 추가 칸이 심볼릭 링크를 가리키는가 — [rejectOtherName] 으로 칸의 경계를 확인한 뒤에 부른다 (보안 점검 F20).
+     * `xl`(0x6c78)은 파일 종류를 다시 적는 칸이라 있기만 해도 링크로 본다. ASi Unix(0x756e)는 CRC 뒤의 파일 종류,
+     * PKWARE Unix(0x000d)는 고정 12바이트 뒤에 링크 대상이 붙는지를 본다.
+     */
+    private fun linkExtra(
+        raw: ByteArray,
+        start: Int,
+        length: Int,
+    ): Boolean {
+        val end = start + length
+        var at = start
+        while (at + EXTRA_HEAD <= end) {
+            val size = u16(raw, at + 2)
+            val link =
+                when (u16(raw, at)) {
+                    EXTRA_LIBARCHIVE -> true
+                    EXTRA_ASI_UNIX -> size >= ASI_MODE_END && u16(raw, at + EXTRA_HEAD + ASI_MODE) and S_IFMT == S_IFLNK
+                    EXTRA_PKWARE_UNIX -> size > PKWARE_UNIX_FIXED
+                    else -> false
+                }
+            if (link) return true
+            at += EXTRA_HEAD + size
+        }
+        return false
     }
 
     private fun inflate(
@@ -221,6 +251,12 @@ internal object ZipLayout {
     private const val FLAG_DESCRIPTOR = 0x8
     private const val EXTRA_HEAD = 4
     private const val EXTRA_UNICODE_PATH = 0x7075
+    private const val EXTRA_LIBARCHIVE = 0x6c78
+    private const val EXTRA_ASI_UNIX = 0x756e
+    private const val ASI_MODE = 4
+    private const val ASI_MODE_END = 6
+    private const val EXTRA_PKWARE_UNIX = 0x000d
+    private const val PKWARE_UNIX_FIXED = 12
 
     private const val END_SIGNATURE = 0x06054b50L
     private const val END_FIXED = 22
@@ -234,7 +270,6 @@ internal object ZipLayout {
 
     private const val DIR_SIGNATURE = 0x02014b50L
     private const val DIR_FIXED = 46
-    private const val DIR_MADE_BY = 4
     private const val DIR_FLAGS = 8
     private const val DIR_METHOD = 10
     private const val DIR_COMPRESSED = 20
@@ -243,7 +278,6 @@ internal object ZipLayout {
     private const val DIR_COMMENT_LENGTH = 32
     private const val DIR_EXTERNAL = 38
     private const val DIR_LOCAL = 42
-    private const val HOST_UNIX = 3
     private const val S_IFMT = 0xF000
     private const val S_IFLNK = 0xA000
 

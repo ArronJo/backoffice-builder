@@ -19,6 +19,7 @@ import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.LZMAOutputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
@@ -372,12 +373,13 @@ class UploadTypeTest {
     private fun zipWithMode(
         name: String,
         unixMode: Int,
+        host: Int = 3,
     ): ByteArray {
         val z = zip("ok.txt" to "x", name to "target")
         val at = (z.size - 22 downTo 0).filter { z[it] == 0x50.toByte() && z[it + 1] == 0x4B.toByte() && z[it + 2] == 1.toByte() && z[it + 3] == 2.toByte() }.min()
         // 둘째 항목의 목록 자리
         val second = at + 46 + (z[at + 28].toInt() and 0xFF) + (z[at + 30].toInt() and 0xFF) + (z[at + 32].toInt() and 0xFF)
-        z[second + 5] = 3
+        z[second + 5] = host.toByte()
         ByteBuffer.wrap(z, second + 38, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(unixMode shl 16)
         return z
     }
@@ -386,6 +388,8 @@ class UploadTypeTest {
     fun `zip · 7z 안의 링크는 대상과 무관하게 거절한다`() {
         assertTrue(ZipLayout.entries(zipWithMode("lnk", 0xA1FF), 10)!!.last().link)
         assertTrue("링크" in rejected("a.zip", zipWithMode("lnk", 0xA1FF)))
+        // 만든 곳을 Unix 가 아니라고 적어도(FAT · VMS · Atari · BeOS · AtheOS) 링크다 (F20)
+        for (host in listOf(0, 2, 5, 16, 30)) assertTrue("링크" in rejected("a.zip", zipWithMode("lnk", 0xA1FF, host)), "$host")
         // Unix 에서 만든 보통 파일 · 폴더는 받는다
         assertEquals("application/zip", ok("a.zip", zipWithMode("doc.txt", 0x81A4)).mime)
         assertEquals("application/zip", ok("b.zip", zipWithMode("dir/", 0x41ED)).mime)
@@ -700,5 +704,29 @@ class UploadTypeTest {
         // 폴더 수 21억
         val folders = plainHeader(byteArrayOf(0x01, 0x04, 0x07, 0x0B), num(Int.MAX_VALUE.toLong()), byteArrayOf(0))
         assertTrue(unreadable in rejected("a.7z", folders))
+    }
+
+    @Test
+    fun `7z — 입출력 0개짜리 단계를 여러 폴더에 나눠 넣어도 단계 수 합계가 상한을 넘으면 거절한다`() {
+        // 폴더마다 입출력 0/0 단계(10 00 00) k-1 개 + 단순 단계 1개 — 폴더 하나의 개수 칸 · 입출력 합계는 상한 안
+        fun coders(vararg perFolder: Int): ByteArray {
+            val h = ByteArrayOutputStream()
+            h.write(byteArrayOf(0x01, 0x04, 0x07, 0x0B))
+            h.write(num(perFolder.size.toLong()))
+            h.write(0)
+            for (k in perFolder) {
+                h.write(num(k.toLong()))
+                repeat(k - 1) { h.write(byteArrayOf(0x10, 0, 0)) }
+                h.write(0)
+            }
+            h.write(0x0C)
+            repeat(perFolder.size) { h.write(num(0)) }
+            h.write(byteArrayOf(0, 0, 0))
+            return sevenZFile(h.toByteArray(), 0)
+        }
+        val half = SevenZHeader.MAX_COUNT / 2
+        assertDoesNotThrow { SevenZHeader.check(coders(half, SevenZHeader.MAX_COUNT - half)) }
+        assertThrows<IOException> { SevenZHeader.check(coders(half, SevenZHeader.MAX_COUNT - half + 1)) }
+        assertTrue("압축 파일을 읽을 수 없습니다" in rejected("a.7z", coders(SevenZHeader.MAX_COUNT, 1)))
     }
 }
