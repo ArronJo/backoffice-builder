@@ -63,13 +63,20 @@ class KeysConfig {
                 }}",
             )
         }
-        // 지금 kid 의 키가 없거나 HMAC-SHA384 가 아니거나, hmac-kid-from 이 틀리면(키 없는 kid · 지금 kid 보다 큼 · 번호가 kid 순으로 커지지 않음) 기동을 막는다
+        // 지금 kid 의 키가 없거나 HMAC-SHA384 가 아니거나, hmac-kid-from 이 틀리면(키 없는 kid · 지금 kid 보다 큼 · hash 모양이 아님) 기동을 막는다
         val kidFrom = AuditChainHasher.parseKidFrom(props.keys.hmacKidFrom)
         val h = AuditChainHasher(keys, props.keys.hmacActiveKid, kidFrom)
-        log.info("키 {} — {} kid-from={} input=stored-record-utf8", KeyFiles.Purpose.AUDIT_LOG_CHAIN.value, h.describe(), kidFrom.toSortedMap())
+        log.info(
+            "키 {} — {} kid-from={} input=stored-record-utf8",
+            KeyFiles.Purpose.AUDIT_LOG_CHAIN.value,
+            h.describe(),
+            kidFrom.toSortedMap().mapValues {
+                AuditChainHasher.forLog(it.value)
+            },
+        )
         if (h.activeKidUnpinned()) {
             log.warn(
-                "!!! 감사 로그 키 교체 시점 미설정 — backoffice.keys.hmac-kid-from 에 kid {} 의 첫 줄 번호가 없다. 교체 절차(docs/10. 암호화/03. 해시.md §3-5-1)의 6 · 7단계를 끝낸다",
+                "!!! 감사 로그 키 교체 시점 미설정 — backoffice.keys.hmac-kid-from 에 kid {} 의 첫 줄 hash 가 없다. 교체 절차(docs/10. 암호화/03. 해시.md §3-5-1)의 6 · 7단계를 끝낸다",
                 h.activeKid,
             )
         }

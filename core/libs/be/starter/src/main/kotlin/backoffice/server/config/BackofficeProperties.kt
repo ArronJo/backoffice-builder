@@ -55,8 +55,8 @@ data class BackofficeProperties(
         val hmac: List<String> = listOf("keys/audit-log-hmac-sha384-kid1.key"),
         val hmacActiveKid: Int = 1,
         /**
-         * 감사 로그 키 교체 시점 — `<kid>:<그 kid 로 계산한 첫 줄 번호>` 를 쉼표로 (`backoffice.keys.hmac-kid-from=2:4715`).
-         * 그 번호부터 kid 가 더 작은 줄은 어긋난 것으로 본다. DB 밖에 두어야 DB 를 고친 사람이 지우지 못한다 (docs/10. 암호화/03. 해시.md §3-10)
+         * 감사 로그 키 교체 시점 — `<kid>:<그 kid 로 계산한 첫 줄의 hash>` 를 쉼표로.
+         * 더 작은 kid 의 줄 다음에 그 줄이 오지 않으면 어긋난 것으로 본다. DB 밖에 두어야 DB 를 고친 사람이 지우지 못한다 (docs/10. 암호화/03. 해시.md §3-10)
          */
         val hmacKidFrom: List<String> = emptyList(),
         /** 2026-12-17 전의 체인 줄을 확인할 옛 HMAC-SHA256 키 — 확인만. kid 가 없으면 kid 1. 그 전 줄이 없으면 비워 둔다 */

@@ -456,6 +456,12 @@ class PolicyTest {
                 .single()
         jdbc.sql("DELETE FROM bo_audit_chain WHERE seq = ?").param(head).update()
         assertFalse(checks.verify().ok)
+        // 체인 끝 로그의 hash 는 마스킹에 걸리지 않는다 — 가려지면 끝쪽을 지운 것을 로그와 견줄 수 없다 (2026-12-22)
+        for (h in listOf("c66216a72f7bbcf1739266841cc97400", "1".repeat(96)).map(backoffice.audit.AuditChainHasher::forLog)) assertEquals(h, backoffice.pii.PiiPatterns.redact(h))
+        // 줄 번호를 통째로 옮긴 것도 본다 (2026-12-22)
+        jdbc.sql("UPDATE bo_audit_chain SET seq = seq - 1000000").update()
+        assertFalse(checks.verify().ok)
+        jdbc.sql("UPDATE bo_audit_chain SET seq = seq + 1000000").update()
         jdbc
             .sql(
                 "INSERT INTO bo_audit_chain (seq, record, prev_hash, hash, occurred_at, actor, action, result, chained_at, kid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",

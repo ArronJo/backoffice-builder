@@ -69,12 +69,11 @@ class ChainChecks(
     }
 
     /**
-     * 남은 첫 줄부터 검증한다. 첫 줄의 prevHash 는 `0×64` 이거나 가장 최근 정리 기록의 "지운 마지막 줄의 hash" 여야 한다 (§5-6).
+     * 남은 첫 줄부터 검증한다. 첫 줄의 prevHash 는 `0×64` 이거나 가장 최근 정리 기록의 "지운 마지막 줄의 hash" 여야 하고, 번호는 1 또는 그 줄 번호 + 1 부터 1씩 커져야 한다 (§5-6).
      * 조회용 사본 칸(occurred_at · actor · action · result)이 레코드와 같은지도 본다 (§5-8).
      */
     fun verify(): VerifyResult {
-        val firstPrev = mutableSetOf(AuditChainHasher.GENESIS)
-        lastPurgeHash()?.let(firstPrev::add)
+        val firstPrev = mapOf(AuditChainHasher.GENESIS to 1L) + listOfNotNull(lastPurge())
         var firstBad: Long? = null
         val rows =
             jdbc
@@ -98,13 +97,13 @@ class ChainChecks(
             .update()
         // 체인의 끝 — 끝쪽 줄을 지우면 남은 줄끼리는 이어져 있어 검증을 통과한다. 끝 번호와 해시를 DB 밖(서버 로그)에 남겨,
         // 다음 검증 때 번호가 줄었거나 같은 번호의 해시가 달라졌는지 로그와 견줄 수 있게 한다
-        rows.lastOrNull()?.let { log.info("감사 체인 끝 — 줄 번호={} hash={} 줄 수={}", it.seq, it.hash, rows.size) }
+        rows.lastOrNull()?.let { log.info("감사 체인 끝 — 줄 번호={} hash={} 줄 수={}", it.seq, AuditChainHasher.forLog(it.hash), rows.size) }
         if (hasher.activeKidUnpinned()) {
-            // 참고값일 뿐 — 이 값을 설정에 옮기기 전에 교체 직후의 기동 로그 · 줄 수와 맞는지 본다 (docs/10. 암호화/03. 해시.md §3-5-1)
+            // 참고값일 뿐 — 이 값을 설정에 옮기기 전에 교체 직후의 기동 로그와 맞는지 본다 (docs/10. 암호화/03. 해시.md §3-5-1)
             log.warn(
-                "!!! 감사 로그 키 교체 시점 미설정 — kid {} 의 첫 줄 번호={}. backoffice.keys.hmac-kid-from 에 {}:<번호> 로 적기 전에는 옛 키로 끝쪽을 다시 쓴 것을 잡지 못한다",
+                "!!! 감사 로그 키 교체 시점 미설정 — kid {} 의 첫 줄 hash={}. backoffice.keys.hmac-kid-from 에 {}:<hash> 로 적기 전에는 옛 키로 끝쪽을 다시 쓴 것을 잡지 못한다",
                 hasher.activeKid,
-                rows.firstOrNull { it.kid == hasher.activeKid }?.seq,
+                rows.firstOrNull { it.kid == hasher.activeKid }?.let { AuditChainHasher.forLog(it.hash) },
                 hasher.activeKid,
             )
         }
@@ -123,17 +122,15 @@ class ChainChecks(
             .optional()
             .orElse(null)
 
-    private fun lastPurgeHash(): String? =
+    /** 가장 최근 정리 기록 — 지운 마지막 줄의 hash → 남은 첫 줄의 번호 */
+    private fun lastPurge(): Pair<String, Long>? =
         jdbc
             .sql("SELECT record FROM bo_audit_chain WHERE action = 'AUDIT_PURGE' ORDER BY seq DESC LIMIT 1")
             .query(String::class.java)
             .optional()
             .map {
-                json
-                    .readTree(it)
-                    .path("request")
-                    .path("lastHash")
-                    .asString()
+                val request = json.readTree(it).path("request")
+                request.path("lastHash").asString() to request.path("toSeq").asString().toLong() + 1
             }.orElse(null)
 
     @Scheduled(cron = "0 30 4 * * *", zone = "Asia/Seoul")
