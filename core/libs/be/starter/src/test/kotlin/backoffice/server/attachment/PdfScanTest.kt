@@ -1,6 +1,11 @@
 package backoffice.server.attachment
 
 import backoffice.server.web.ApiException
+import org.apache.pdfbox.pdmodel.PDDocument
+import org.apache.pdfbox.pdmodel.PDPage
+import org.apache.pdfbox.pdmodel.PDPageContentStream
+import org.apache.pdfbox.pdmodel.font.PDType1Font
+import org.apache.pdfbox.pdmodel.font.Standard14Fonts
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
@@ -54,5 +59,62 @@ class PdfScanTest {
         assertThrows<ApiException> { PdfScan.check(pdf("3 0 obj\n" + "(".repeat(3_000_000) + " /JavaScript\nendobj")) }
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue(ms < 3000, "${ms}ms")
+    }
+
+    @Test
+    fun `몇 바이트 만에 깨지는 자료를 stream 마다 되풀이한 30MB 파일은 시도 상한에 걸려 곧 거절된다`() {
+        // 보안 점검 F10 — 전: 풀기 시도 수에 상한이 없어, 깨지는 시도마다 풀개 · 4KB 를 새로 잡고 예외를 던지며 파일 끝까지 시도했다
+        val unit = "stream \n\u0000x\u009c".toByteArray(Charsets.ISO_8859_1)
+        val raw = ByteArray(30 * 1024 * 1024)
+        val head = "%PDF-1.4\n".toByteArray(Charsets.ISO_8859_1)
+        head.copyInto(raw)
+        var i = head.size
+        while (i + unit.size <= raw.size) {
+            unit.copyInto(raw, i)
+            i += unit.size
+        }
+        val t0 = System.nanoTime()
+        assertThrows<ApiException> { PdfScan.check(raw) }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue(ms < 10_000, "${ms}ms")
+    }
+
+    @Test
+    fun `스트림이 많은 정상 문서는 받는다 — 2000쪽, 쪽마다 내용 스트림 두 개`() {
+        // 시도 하나의 최소 비용이 크면 이런 문서가 읽는 양 상한에 걸린다 (검증 반려 — 시도마다 256바이트를 셌을 때, 2026-12-22)
+        val font = PDType1Font(Standard14Fonts.FontName.HELVETICA)
+        val raw =
+            PDDocument().use { doc ->
+                repeat(2000) { n ->
+                    val page = PDPage()
+                    doc.addPage(page)
+                    for (mode in listOf(PDPageContentStream.AppendMode.OVERWRITE, PDPageContentStream.AppendMode.APPEND)) {
+                        PDPageContentStream(doc, page, mode, true, true).use {
+                            it.beginText()
+                            it.setFont(font, 12f)
+                            it.newLineAtOffset(72f, 700f)
+                            it.showText("$n")
+                            it.endText()
+                        }
+                    }
+                }
+                ByteArrayOutputStream().also(doc::save).toByteArray()
+            }
+        assertDoesNotThrow { PdfScan.check(raw) }
+    }
+
+    @Test
+    fun `풀다가 깨지는 자료도 그때까지 푼 양을 세고, 빈칸을 길게 둔 그림 사전을 되풀이해도 곧 끝난다`() {
+        // 60KB 를 풀고 깨지는 자료 — 푼 양을 세지 않으면 12,000번에 720MB 를 풀고도 통과한다
+        val bomb = zlib(" ".repeat(60_000)).let { it.copyOf(it.size - 6) + ByteArray(8) { 0x7F } }
+        val unit = "stream\n".toByteArray() + bomb
+        val raw = ByteArrayOutputStream().also { o -> repeat(12_000) { o.write(unit) } }.toByteArray()
+        assertThrows<ApiException> { PdfScan.check("%PDF-1.4\n".toByteArray() + raw) }
+
+        val dicts = "%obj<</Subtype/Image".repeat(2_500) + "\n>>" + " ".repeat(20_000_000)
+        val t0 = System.nanoTime()
+        runCatching { PdfScan.check(("%PDF-1.4\n" + dicts).toByteArray()) }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        assertTrue(ms < 10_000, "${ms}ms")
     }
 }

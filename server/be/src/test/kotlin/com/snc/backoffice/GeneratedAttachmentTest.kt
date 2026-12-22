@@ -4,14 +4,21 @@ import backoffice.crypto.password.PasswordHasher
 import backoffice.server.Browser
 import backoffice.server.TestKeys
 import backoffice.server.account.Accounts
+import backoffice.server.auth.MinRole
 import backoffice.server.auth.Role
+import backoffice.server.business.Business
+import backoffice.server.web.Menu
+import backoffice.server.web.MenuCatalog
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Bean
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -24,8 +31,29 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 
+/** 이 서버의 정의에는 없는 모양의 메뉴 — 부서 · 본인 범위, primary-owner 전용 (docs/21. 파일 저장.md §11-1-1 시험) */
+@TestConfiguration(proxyBeanMethods = false)
+class LimitedMenus {
+    @Bean
+    fun menuCatalog() =
+        MenuCatalog {
+            val open = features(MinRole.USER, MinRole.OWNER)
+            listOf(
+                Menu("hr-case", "인사 사례", 100, open, scope = Menu.Scope(Business.Scope.DEPT, "hr_case", "dept_code")),
+                Menu("my-case", "내 사례", 101, open, scope = Menu.Scope(Business.Scope.OWNER, "hr_case", "emp_no")),
+                Menu("top-read", "최고 관리자 열람", 102, features(MinRole.PRIMARY_OWNER, MinRole.PRIMARY_OWNER)),
+                Menu("top-write", "최고 관리자 수정", 103, features(MinRole.OWNER, MinRole.PRIMARY_OWNER)),
+            )
+        }
+
+    private fun features(
+        detail: MinRole,
+        update: MinRole,
+    ) = mapOf("detail" to Menu.Feature(detail, false), "update" to Menu.Feature(update, false))
+}
+
 /** 첨부 파일 — 폴더 구조 · 암호문 저장 · 내용 검사 · 권한 · 글 삭제 시 파일 삭제 (docs/21. 파일 저장.md) */
-@SpringBootTest(classes = [Application::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = [Application::class, LimitedMenus::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GeneratedAttachmentTest {
     companion object {
         private lateinit var keyDir: Path
@@ -50,11 +78,18 @@ class GeneratedAttachmentTest {
 
     private val uploads get() = keyDir.resolve("uploads")
 
+    /** [LimitedMenus] 의 업무 표 — 생성한 메뉴라면 마이그레이션이 만든다 */
+    @BeforeEach
+    fun hrCase() {
+        jdbc.sql("CREATE TABLE IF NOT EXISTS hr_case (id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, dept_code TEXT, emp_no TEXT)").update()
+    }
+
     private fun who(
         id: String,
         role: Role,
+        dept: String = "D1",
     ) = Browser(port).also {
-        if (accounts.find(id) == null) accounts.insert(id, hasher.hash(PW), role, "E-$id", "직원", "D1", "t", null)
+        if (accounts.find(id) == null) accounts.insert(id, hasher.hash(PW), role, "E-$id", "직원", dept, "t", null)
         assertEquals(200, it.login(id, PW).status)
     }
 
@@ -205,6 +240,104 @@ class GeneratedAttachmentTest {
         )
         assertFalse(Files.exists(file))
         assertEquals(0, owner.post("/api/board/attachment/list", mapOf("number" to number)).body.size())
+    }
+
+    /** 게시판에 올린 파일을 [menu] 의 [number] 행에 붙은 것으로 옮긴다 — 생성하지 않은 메뉴의 첨부를 만든다. @return 파일 ID */
+    private fun attached(
+        owner: Browser,
+        menu: String,
+        number: String,
+    ): String {
+        val up = owner.upload("/api/board/attachment/upload", notice(owner), "$menu-$number.pdf", pdf())
+        assertEquals(200, up.status, up.toString())
+        val id = up.body["id"].asString()
+        assertEquals(1, jdbc.sql("UPDATE bo_attachment SET menu = ?, number = ? WHERE id = ?").params(menu, number, id).update())
+        return id
+    }
+
+    private fun adminList(
+        b: Browser,
+        menu: String = "",
+    ) = b.post("/api/attachments/list", mapOf("menu" to menu, "page" to "1", "size" to "50")).also { assertEquals(200, it.status, it.toString()) }
+
+    private fun ids(
+        b: Browser,
+        menu: String = "",
+    ) = adminList(b, menu)
+        .body["items"]
+        .values()
+        .map { it["id"].asString() }
+        .toSet()
+
+    private fun adminDownload(
+        b: Browser,
+        id: String,
+    ) = b.postRaw("/api/attachments/download", mapOf("id" to id, "reason" to "점검")).first
+
+    private fun adminDelete(
+        b: Browser,
+        id: String,
+    ) = b.post("/api/attachments/delete", mapOf("id" to id, "reason" to "점검", "sealed" to b.seal("/api/attachments/delete", mapOf("password" to PW)))).status
+
+    @Test
+    fun `업로드 파일 관리 — 메뉴의 데이터 범위 안의 행과 권한이 닿는 메뉴의 파일만 보이고 받고 지운다`() {
+        val owner = who("owner103", Role.OWNER)
+        val other = who("owner104", Role.OWNER, "D2")
+        val primary = who("primary103", Role.PRIMARY_OWNER, "D2")
+        val noDept = who("owner105", Role.OWNER, "")
+        for ((n, dept, emp) in listOf(Triple("HRC-1", "D1", "E-owner103"), Triple("HRC-2", "D2", "E-owner104"))) {
+            jdbc.sql("INSERT INTO hr_case (number, dept_code, emp_no) VALUES (?, ?, ?)").params(n, dept, emp).update()
+        }
+        // 범위 칸이 빈 행 — 아무의 범위도 아니다
+        jdbc.sql("INSERT INTO hr_case (number) VALUES ('HRC-3')").update()
+        val d1 = attached(owner, "hr-case", "HRC-1")
+        val d2 = attached(owner, "hr-case", "HRC-2")
+        val nobody = attached(owner, "hr-case", "HRC-3")
+        val mine = attached(owner, "my-case", "HRC-1")
+        val theirs = attached(owner, "my-case", "HRC-2")
+        val topRead = attached(owner, "top-read", "TOP-1")
+        val topWrite = attached(owner, "top-write", "TOP-2")
+        // 범위가 없는 메뉴 · 메뉴 목록에 없는 BO 공지는 전과 같다
+        val free = attached(owner, "bo-notice", "BON-1")
+        val all = setOf(d1, d2, nobody, mine, theirs, topRead, topWrite, free)
+
+        // 목록 — 메뉴를 고르든 고르지 않든 같은 기준이고 건수도 맞는다. primary-owner 도 범위를 따른다
+        assertEquals(setOf(d1, mine, topWrite, free), ids(owner) intersect all)
+        assertEquals(setOf(d2, theirs, topWrite, free), ids(other) intersect all)
+        assertEquals(setOf(d2, topRead, topWrite, free), ids(primary) intersect all)
+        assertEquals("1", adminList(owner, "hr-case").body["total"].asString())
+        assertEquals(setOf(d1), ids(owner, "hr-case"))
+        assertEquals(emptySet<String>(), ids(owner, "top-read"))
+        // 부서가 없는 계정 — 그 메뉴만 빠지고 화면은 열린다
+        assertEquals(setOf(topWrite, free), ids(noDept) intersect all)
+        assertEquals(404, adminDownload(noDept, nobody))
+        // 고르기 칸의 메뉴 이름은 그대로다
+        assertTrue(
+            adminList(owner)
+                .body["menus"]
+                .values()
+                .map { it["id"].asString() }
+                .containsAll(listOf("service-block", "hr-case", "top-read", "board")),
+        )
+
+        // 정의에서 사라진 메뉴의 파일은 primary-owner 만 다룬다
+        val gone = attached(owner, "gone-menu", "GONE-1")
+        assertFalse(gone in ids(owner))
+        assertEquals(404, adminDownload(owner, gone))
+        assertTrue(gone in ids(primary))
+        assertEquals(200, adminDelete(primary, gone))
+
+        // 내려받기 — 범위 안은 되고, 밖은 없는 파일과 같은 답
+        for (id in listOf(d1, mine, topWrite, free)) assertEquals(200, adminDownload(owner, id))
+        for (id in listOf(d2, nobody, theirs, topRead, "없는-파일")) assertEquals(404, adminDownload(owner, id))
+        for (id in listOf(d2, topRead)) assertEquals(200, adminDownload(primary, id))
+        assertEquals(404, adminDownload(primary, d1))
+
+        // 삭제 — update 권한과 범위를 본다
+        for (id in listOf(d2, theirs, topRead, topWrite)) assertEquals(404, adminDelete(owner, id))
+        assertEquals(all.size, jdbc.sql("SELECT COUNT(*) FROM bo_attachment WHERE menu <> 'board'").query(Int::class.java).single())
+        for (id in listOf(d1, mine, free)) assertEquals(200, adminDelete(owner, id))
+        for (id in listOf(d2, topWrite)) assertEquals(200, adminDelete(primary, id))
     }
 
     @Test

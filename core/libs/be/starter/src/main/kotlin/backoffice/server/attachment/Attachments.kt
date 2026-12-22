@@ -10,6 +10,7 @@ import backoffice.server.config.BackofficeProperties
 import backoffice.server.db.DbTime
 import backoffice.server.pii.Downloads
 import backoffice.server.web.ApiException
+import backoffice.server.web.Menu
 import backoffice.server.web.RequestContext
 import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
@@ -88,6 +89,19 @@ data class AttachmentAdminRow(
     val createdAt: String,
     val createdBy: String,
 )
+
+/** 업로드 파일 관리에서 메뉴 하나에 거는 제한 — [scope] 가 있으면 범위 칸이 [value] 인 행의 파일만 남기고, 없으면 메뉴 전체를 뺀다 (docs/21. 파일 저장.md §11-1-1) */
+data class AttachmentLimit(
+    val menu: String,
+    val scope: Menu.Scope? = null,
+    val value: String = "",
+) {
+    /** `bo_attachment` 조회의 WHERE 에 붙인다. `r.` 이 없으면 업무 표에 없는 칸 이름이 바깥 `bo_attachment` 의 칸으로 읽힌다 */
+    val sql: String
+        get() = if (scope == null) " AND menu <> ?" else " AND (menu <> ? OR number IN (SELECT r.number FROM ${scope.table} r WHERE r.${scope.column} = ?))"
+
+    val args: List<String> get() = if (scope == null) listOf(menu) else listOf(menu, value)
+}
 
 /** 글의 첨부 목록 한 줄 — 이름은 개인정보 모양을 가린 값이다. 원문 이름은 내려받을 때(사유 · 감사 기록)만 나간다 */
 data class AttachmentRow(
@@ -265,14 +279,15 @@ class Attachments(
                 )
             }.list()
 
-    /** 업로드 파일 관리 — 모든 메뉴의 파일, 최근 것부터. [menu] 가 비어 있으면 전부 */
+    /** 업로드 파일 관리 — [limits] 를 지난 모든 메뉴의 파일, 최근 것부터. [menu] 가 비어 있으면 전부 */
     fun page(
         menu: String,
         page: Int,
         size: Int,
+        limits: List<AttachmentLimit>,
     ): Pair<List<AttachmentAdminRow>, Int> {
-        val where = if (menu.isEmpty()) "" else " WHERE menu = ?"
-        val args: List<Any> = if (menu.isEmpty()) emptyList() else listOf(menu)
+        val where = (if (menu.isEmpty()) " WHERE 1 = 1" else " WHERE menu = ?") + limits.joinToString("") { it.sql }
+        val args: List<Any> = (if (menu.isEmpty()) emptyList() else listOf(menu)) + limits.flatMap { it.args }
         val total =
             jdbc
                 .sql("SELECT COUNT(*) FROM bo_attachment$where")
@@ -300,11 +315,17 @@ class Attachments(
         return rows to total
     }
 
-    /** 파일 ID 로 메뉴 · 업무 번호를 찾는다 — 없으면 null */
-    fun locate(id: String): Pair<String, String>? =
+    /** 첨부가 한 건이라도 있는 메뉴의 id */
+    val menus: List<String> get() = jdbc.sql("SELECT DISTINCT menu FROM bo_attachment").query { rs, _ -> rs.getString(1) }.list()
+
+    /** 파일 ID 로 메뉴 · 업무 번호를 찾는다 — 없거나 [limits] 밖이면 null */
+    fun locate(
+        id: String,
+        limits: List<AttachmentLimit>,
+    ): Pair<String, String>? =
         jdbc
-            .sql("SELECT menu, number FROM bo_attachment WHERE id = ?")
-            .param(id)
+            .sql("SELECT menu, number FROM bo_attachment WHERE id = ?" + limits.joinToString("") { it.sql })
+            .params(listOf(id) + limits.flatMap { it.args })
             .query { rs, _ -> rs.getString(1) to rs.getString(2) }
             .optional()
             .orElse(null)

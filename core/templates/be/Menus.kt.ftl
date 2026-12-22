@@ -2,6 +2,9 @@
 package ${pkg}.generated
 
 import backoffice.server.auth.MinRole
+<#if defs?filter(d -> d.scoped)?has_content>
+import backoffice.server.business.Business
+</#if>
 import backoffice.server.web.Menu
 import backoffice.server.web.MenuCatalog
 import org.springframework.stereotype.Component
@@ -23,6 +26,9 @@ class Menus : MenuCatalog {
                 ),
 <#if d.cards?has_content>
                 dashboard = true,
+</#if>
+<#if d.scoped>
+                scope = Menu.Scope(Business.Scope.${d.scopeType}, "${d.table}", "${d.scopeField.column}"),
 </#if>
             ),
 </#list>

@@ -131,8 +131,7 @@ class SignupController(
         ) {
             throw ApiException.invalid("ID · 이름 · 사번 · 부서 코드 · 요청 사유를 모두 입력하세요.")
         }
-        if (employeeNo.length > MAX_CODE || deptCode.length > MAX_CODE) throw ApiException.invalid("사번 · 부서 코드는 ${MAX_CODE}자 이하로 입력하세요.")
-        if (name.codePointCount(0, name.length) > MAX_NAME) throw ApiException.invalid("이름은 ${MAX_NAME}자 이하로 입력하세요.")
+        Account.checkLengths(employeeNo, name, deptCode)
         if (reason.codePointCount(0, reason.length) > MAX_REASON) throw ApiException.invalid("요청 사유는 ${MAX_REASON}자 이하로 입력하세요.")
         if (deptCode.equals(Account.PRIMARY_OWNER_DEPT, ignoreCase = true)) throw ApiException.invalid("쓸 수 없는 부서 코드입니다.")
         expire()
@@ -317,8 +316,6 @@ class SignupController(
         const val EXPIRE_DAYS = 7L
         private const val RECENT_DAYS = 30L
         private const val LIMIT = 200
-        private const val MAX_NAME = 40
-        private const val MAX_CODE = 20
         private const val MAX_REASON = 200
 
         /** 요청 결과 — ID 가 있든 없든 · 이미 요청했든 같다 */

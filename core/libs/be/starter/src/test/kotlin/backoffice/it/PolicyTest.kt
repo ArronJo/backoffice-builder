@@ -142,7 +142,8 @@ class PolicyTest {
         for ((id, role) in listOf("staff001" to "USER", "appr0001" to "APPROVER", "owner001" to "OWNER", "audit001" to "AUDITOR")) {
             val r = po.post("/api/users/create", mapOf("loginId" to id, "employeeNo" to "E-$id", "name" to "김연화", "deptCode" to "D1", "role" to role))
             assertEquals(200, r.status, r.toString())
-            assertEquals("김*화", r.body["account"]["name"].asString())
+            // 사용자 관리 화면의 이름은 가리지 않는다 (사용자 결정, 2026-12-22)
+            assertEquals("김연화", r.body["account"]["name"].asString())
             temps[id] = r.body["tempPassword"].asString()
         }
         // 금지어 + 숫자 꼴은 막고, 글자가 붙으면 받는다. 대소문자는 가리지 않는다 (docs/05. 계정 그룹.md §4-5)

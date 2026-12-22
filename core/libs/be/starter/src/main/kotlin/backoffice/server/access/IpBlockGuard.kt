@@ -89,6 +89,8 @@ class IpBlockGuard(
         api: String?,
         path: String,
     ): Boolean {
+        // 글 하나에 든 그림을 화면이 한꺼번에 불러온다 — 세면 그림 10장짜리 글을 연 사람이 막힌다. 요청 횟수 제한은 그대로 걸린다
+        if (api != null && path.endsWith(IMAGE_API)) return false
         if (!cfg.auto || !hit(bursts, "$who ${api ?: UNKNOWN_API}", cfg.burstMillis, cfg.burstCount, cfg.burstMillis)) return false
         return block(ip, Reason.BURST, "${path.take(MAX_PATH)} ${cfg.burstMillis}ms 안 ${cfg.burstCount}회")
     }
@@ -211,6 +213,7 @@ class IpBlockGuard(
     private fun now() = System.nanoTime() / NANOS_PER_MILLI
 
     companion object {
+        const val IMAGE_API = "/image"
         const val ACTOR = "system:ip-block"
         const val ACTION_BLOCK = "IP_BLOCK"
         const val ACTION_UNBLOCK = "IP_UNBLOCK"

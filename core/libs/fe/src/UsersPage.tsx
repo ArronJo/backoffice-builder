@@ -36,7 +36,7 @@ import {
 
 type Login = LoginTrace;
 
-/** 계정 목록의 칸 (docs/06. 사용자 관리.md §4-4) — 이름은 서버가 가려서 준다 */
+/** 계정 목록의 칸 (docs/06. 사용자 관리.md §4-4) */
 type UserRow = {
   loginId: string;
   name: string;

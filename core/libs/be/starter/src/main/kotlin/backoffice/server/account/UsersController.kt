@@ -38,7 +38,8 @@ class UsersController(
     private val policy: AccountPolicy,
 ) {
     data class ListRequest(
-        val q: String? = null,
+        /** 이름이 들어올 수 있어 감사 기록에는 가려 남긴다 (보안 점검 2026-12-22) */
+        @Pii(PiiType.FREE_FORM) val q: String? = null,
         val deptCode: String? = null,
         val role: String? = null,
         val state: String? = null,
@@ -59,10 +60,10 @@ class UsersController(
         val country: String?,
     )
 
-    /** 계정 목록의 칸 (docs/06. 사용자 관리.md §4-4) */
+    /** 계정 목록의 칸 (docs/06. 사용자 관리.md §4-4) — 이름은 가리지 않는다 (사용자 결정, 2026-12-22) */
     data class Row(
         val loginId: String,
-        @Pii(PiiType.NAME_KO) val name: String,
+        val name: String,
         val employeeNo: String,
         val deptCode: String,
         val role: String,
@@ -106,8 +107,7 @@ class UsersController(
             accounts
                 .all()
                 .asSequence()
-                // 이름은 전체가 같을 때만 찾는다 — 목록의 이름은 가려서 보이므로, 부분 일치로 찾으면 한 글자씩 늘려 가며 원문을 알아낼 수 있다
-                .filter { q.isEmpty() || q in it.loginId || q == it.name.lowercase() || q in it.employeeNo.lowercase() }
+                .filter { q.isEmpty() || q in it.loginId || q in it.name.lowercase() || q in it.employeeNo.lowercase() }
                 .filter { body.deptCode.isNullOrBlank() || it.deptCode.equals(body.deptCode.trim(), ignoreCase = true) }
                 .filter { body.role.isNullOrBlank() || it.role.name == body.role }
                 .filter {

@@ -81,11 +81,18 @@ data class Account(
         const val MAX_NAME = 40
         const val MAX_CODE = 20
 
+        /** 다른 글자 체계의 닮은 글자(키릴 А 등)를 받지 않는다 — 같은 사람의 두 계정이 다른 사번으로 보여 본인 결재 금지를 비켜 간다 (보안 점검 2026-12-22) */
+        private val EMPLOYEE_NO = Regex("[A-Za-z0-9._-]+")
+
         fun checkLengths(
             employeeNo: String,
             name: String,
             deptCode: String,
         ) {
+            if (!EMPLOYEE_NO.matches(employeeNo)) {
+                throw backoffice.server.web.ApiException
+                    .invalid("사번은 영문 · 숫자 · - · _ · . 만 쓸 수 있습니다.")
+            }
             if (employeeNo.length > MAX_CODE || deptCode.length > MAX_CODE) {
                 throw backoffice.server.web.ApiException
                     .invalid("사번 · 부서 코드는 ${MAX_CODE}자 이하로 입력하세요.")

@@ -86,6 +86,19 @@ class CliTest {
     }
 
     @Test
+    fun `메뉴 목록 — 본인 · 부서 범위 메뉴는 표 · 칸 이름과 함께 범위를 싣고, all 은 싣지 않는다`() {
+        val menus = dir.resolve("be/src/main/kotlin/com/acme/ops/generated/Menus.kt")
+        assertEquals(0, run(listOf("generate", def(good).toString(), dir.toString(), "com.acme.ops")))
+        assertFalse("Scope" in Files.readString(menus), Files.readString(menus))
+        for (type in listOf("owner", "dept")) {
+            val scoped = good.replace("scope: all", "scope: { type: $type, field: deptCode }").replace("name: no,", "name: deptCode,")
+            assertEquals(0, run(listOf("generate", def(scoped).toString(), dir.toString(), "com.acme.ops")))
+            val text = Files.readString(menus)
+            assertTrue("scope = Menu.Scope(Business.Scope.${type.uppercase()}, \"orders\", \"dept_code\")," in text, text)
+        }
+    }
+
+    @Test
     fun `대시보드 카드 — count · recent 두 종류, 조건은 search · boolean 칸만, 개인정보 칸 · SQL 은 안 된다`() {
         val withCards =
             good.replace(

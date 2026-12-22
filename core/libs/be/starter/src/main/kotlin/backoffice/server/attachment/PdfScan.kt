@@ -23,10 +23,14 @@ internal object PdfScan {
         names.end()
         val images = checkObjectStreams(raw)
         val work = Work(raw, AttachmentLimits.MAX_OFFICE_BYTES, raw.size.toLong() * INPUT_TIMES + BUDGET_BASE)
-        var at = indexOf(raw, STREAM, 0)
-        while (at >= 0) {
-            if (at !in images) for (start in dataStarts(raw, at + STREAM.size)) work.tryAt(start)
-            at = indexOf(raw, STREAM, at + 1)
+        try {
+            var at = indexOf(raw, STREAM, 0)
+            while (at >= 0) {
+                if (at !in images) for (start in dataStarts(raw, at + STREAM.size)) work.tryAt(start)
+                at = indexOf(raw, STREAM, at + 1)
+            }
+        } finally {
+            work.end()
         }
     }
 
@@ -61,13 +65,26 @@ internal object PdfScan {
         return out
     }
 
-    /** 풀기 — 내놓은 양과 읽은 양에 모두 상한을 둔다. 읽은 양을 세지 않으면 내놓는 것 없이 끝까지 읽히는 자료를 `stream` 마다 되풀이해 요청을 붙잡는다 */
+    /**
+     * 풀기 — 내놓은 양과 읽은 양에 모두 상한을 둔다. 읽은 양을 세지 않으면 내놓는 것 없이 끝까지 읽히는 자료를 `stream` 마다 되풀이해 요청을 붙잡는다.
+     * 몇 바이트 만에 깨지는 자료를 `stream` 마다 놓으면 읽은 양은 거의 늘지 않고 시도 횟수만 늘어난다 — 깨진 시도마다 JDK 가 예외를 만들며 호출 스택 전체를 적어 시도 하나가 수 µs 다.
+     * 그래서 시도 하나를 적어도 [ATTEMPT_COST] 를 읽은 것으로 세고, 시도 수를 [MAX_ATTEMPTS] 로 묶는다 (보안 점검 F10, 2026-12-22).
+     * 풀개는 시도마다 만들지 않고 [Inflater.reset] 으로 다시 쓴다
+     */
     private class Work(
         private val raw: ByteArray,
         private var outputLeft: Long,
         private var inputLeft: Long,
     ) {
         private val buffer = ByteArray(BUFFER_BYTES)
+        private val zlib = Inflater(false)
+        private val headerless = Inflater(true)
+        private var attempts = 0
+
+        fun end() {
+            zlib.end()
+            headerless.end()
+        }
 
         fun tryAt(start: Int) {
             if (start + 2 > raw.size) return
@@ -86,8 +103,11 @@ internal object PdfScan {
             bare: Boolean,
         ): Boolean {
             if (start >= raw.size) return false
-            val inflater = Inflater(bare)
+            if (++attempts > MAX_ATTEMPTS) throw ApiException.invalid("문서를 읽을 수 없습니다.")
+            val inflater = if (bare) headerless else zlib
+            inflater.reset()
             var finished = false
+            var counted = 0L
             val names = Names()
             try {
                 inflater.setInput(raw, start, raw.size - start)
@@ -96,6 +116,7 @@ internal object PdfScan {
                     // 더 나올 것이 없으면 멈춘다 — 입력이 모자라거나 사전을 바라는 자료에서 돌지 않게
                     if (n == 0 && !inflater.finished()) break
                     outputLeft -= n
+                    counted += n
                     if (outputLeft < 0) throw ApiException.invalid("문서의 압축을 풀면 너무 커서 올릴 수 없습니다.")
                     if (inflater.bytesRead > inputLeft) throw ApiException.invalid("문서를 읽을 수 없습니다.")
                     for (i in 0 until n) names.feed(buffer[i])
@@ -104,9 +125,11 @@ internal object PdfScan {
             } catch (_: DataFormatException) {
                 // deflate 자료가 아니거나 깨졌다 — 풀린 데까지만 본다
             } finally {
-                inputLeft -= inflater.bytesRead
-                inflater.end()
+                inputLeft -= maxOf(inflater.bytesRead, ATTEMPT_COST)
+                // 깨지면서 예외로 끝난 풀기도 그때까지 푼 양을 센다 — 세지 않으면 64KB 씩 풀고 깨지는 자료를 되풀이한다
+                outputLeft -= inflater.bytesWritten - counted
             }
+            if (outputLeft < 0) throw ApiException.invalid("문서의 압축을 풀면 너무 커서 올릴 수 없습니다.")
             if (inputLeft < 0) throw ApiException.invalid("문서를 읽을 수 없습니다.")
             names.end()
             return finished
@@ -217,7 +240,8 @@ internal object PdfScan {
         fun imageStream(): Int? {
             if (!closed || "Subtype" !in names || "Image" !in names || bundle()) return null
             var p = end
-            while (p < raw.size && raw[p].toInt() and BYTE in BLANKS) p++
+            // 빈칸을 길게 두고 사전만 되풀이하면 같은 빈칸을 거듭 읽는다 — 길면 그림으로 보지 않는다(그림이 아니면 더 엄하게 검사한다)
+            while (p < raw.size && p - end < MAX_GAP && raw[p].toInt() and BYTE in BLANKS) p++
             for (k in STREAM.indices) if (p + k >= raw.size || raw[p + k] != STREAM[k]) return null
             return p
         }
@@ -336,7 +360,9 @@ internal object PdfScan {
         private var inString = false
         private var depth = 0
         private var escaped = false
-        private val held = ByteArray(MAX_STRING)
+
+        // 문자열을 만났을 때만 잡는다 — 풀기 시도마다 새 Names 를 만들므로 곧 깨지는 시도가 4KB 씩 잡지 않게
+        private val held by lazy(LazyThreadSafetyMode.NONE) { ByteArray(MAX_STRING) }
         private var size = 0
 
         fun feed(b: Byte) {
@@ -521,6 +547,18 @@ internal object PdfScan {
 
     /** 풀며 읽는 입력의 상한 — 파일 크기의 몇 배까지. 정상 문서는 자료마다 한 번씩(후보 자리 몇 곳) 읽어 이 안에 든다 */
     private const val INPUT_TIMES = 8
+
+    /**
+     * 풀기 시도 한 번을 적어도 이만큼 읽은 것으로 센다 — 시도 수가 파일 1바이트당 INPUT_TIMES / ATTEMPT_COST(1/8) 를 넘지 못한다.
+     * 스트림이 많은 정상 문서(PDFBox 로 만든 빈 내용 스트림 4개짜리 쪽)도 시도 하나에 상한 몫이 약 180바이트라 이 값으로 세도 상한의 40% 안에 든다
+     */
+    private const val ATTEMPT_COST = 64L
+
+    /** 문서 하나의 풀기 시도 상한 — 넘으면 거절한다. 정상 문서는 스트림 하나에 시도 6번 안팎이라(2,000쪽 문서 약 2만 4천 번) 스트림 16만 개 남짓까지 받는다 */
+    private const val MAX_ATTEMPTS = 1_000_000
+
+    /** 그림 사전과 `stream` 낱말 사이에 받는 빈칸 수 */
+    private const val MAX_GAP = 1024
     private const val ZLIB_METHOD_MASK = 0x0F
     private const val ZLIB_DEFLATE = 8
     private const val ZLIB_CHECK = 31

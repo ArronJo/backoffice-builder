@@ -1,6 +1,7 @@
 package backoffice.server.web
 
 import backoffice.server.auth.MinRole
+import backoffice.server.business.Business
 
 /**
  * 공통 라이브러리를 지나는 API — 모든 `/api/` 처리기에 붙는다. 붙지 않은 처리기가 있으면 기동을 막는다 (빠뜨리면 닫히는 쪽).
@@ -67,10 +68,19 @@ data class Menu(
     val features: Map<String, Feature>,
     /** 대시보드 카드가 있는가 — 카드는 `/api/<id>/dashboard` 가 `list` 권한으로 돌려준다 (docs/14. 빌더 구조.md §6-14) */
     val dashboard: Boolean = false,
+    /** 본인 · 부서 범위 메뉴면 그 범위 — `all` 이면 null (docs/14. 빌더 구조.md §6-10) */
+    val scope: Scope? = null,
 ) {
     data class Feature(
         val minRole: MinRole,
         val approval: Boolean,
+    )
+
+    /** [table] 의 [column] 값이 세션의 [type] 값과 같은 행만 다룬다. 이름은 SQL 에 그대로 들어간다 — 정의 검사를 지난 생성 코드의 상수만 넣는다 */
+    data class Scope(
+        val type: Business.Scope,
+        val table: String,
+        val column: String,
     )
 }
 

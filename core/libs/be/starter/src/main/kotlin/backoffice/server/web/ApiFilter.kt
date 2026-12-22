@@ -293,17 +293,26 @@ class ApiFilter(
     }
 
     /**
-     * 업로드를 받아도 되는가 — 아는 API · 살아 있는 세션 · 그 API 의 등급. 아니면 응답을 쓰고 false.
+     * 업로드를 받아도 되는가 — 아는 API · 살아 있는 세션 · 그 API 의 등급. 아니면 감사 기록을 남기고 응답을 쓴 뒤 false.
      * 결재 · 비밀번호 변경 같은 나머지 판정은 인터셉터가 그대로 한다
      */
     private fun uploadAllowed(
         ctx: RequestContext,
         response: HttpServletResponse,
     ): Boolean {
-        val api = catalog.find(ctx.path)?.api
+        // 본문을 읽기 전에 거절한 업로드도 다른 거절처럼 감사 기록에 남긴다 (보안 점검 2026-12-22)
+        fun refuse(
+            status: Int,
+            code: String,
+            message: String,
+        ) = reject(ctx, ContentCachingResponseWrapper(response), status, code, message, resultOf(status))
+
+        val entry = catalog.find(ctx.path)
+        entry?.let { ctx.action = it.action }
+        val api = entry?.api
         if (api == null) {
             guard.abnormal(ctx.clientIp, "NO_API")
-            error(response, 404, "NOT_FOUND", "없는 API 입니다.")
+            refuse(404, "NOT_FOUND", "없는 API 입니다.")
             return false
         }
         val s =
@@ -313,8 +322,7 @@ class ApiFilter(
                 }
 
                 is RequestContext.SessionState.Ended -> {
-                    error(
-                        response,
+                    refuse(
                         401,
                         "SESSION_ENDED",
                         backoffice.server.auth.AuthController
@@ -325,7 +333,7 @@ class ApiFilter(
                 }
 
                 RequestContext.SessionState.None -> {
-                    error(response, 401, "LOGIN_REQUIRED", "로그인하세요.")
+                    refuse(401, "LOGIN_REQUIRED", "로그인하세요.")
                     return false
                 }
             }
@@ -337,7 +345,7 @@ class ApiFilter(
             }
         if (role == null || api.minRole.none { it.allows(role) }) {
             if (role != null) guard.abnormal(ctx.clientIp, "ROLE")
-            error(response, 403, "DENIED", "권한이 없습니다.")
+            refuse(403, "DENIED", "권한이 없습니다.")
             return false
         }
         return true
