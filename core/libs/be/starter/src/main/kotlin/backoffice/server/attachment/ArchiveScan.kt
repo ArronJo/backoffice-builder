@@ -113,11 +113,13 @@ internal object ArchiveScan {
         raw: String?,
         where: String = "압축 파일",
     ) {
-        val n = raw?.replace('\\', '/') ?: return
+        val n = raw ?: return
         if (n.isBlank()) return
-        if (n.startsWith("/") || DRIVE.containsMatchIn(n) || n.split('/').any { it.trim() == ".." }) {
+        if (n.startsWith("/") || n.startsWith("\\") || DRIVE.containsMatchIn(n) || n.split('/', '\\').any { it.trim() == ".." }) {
             throw ApiException.invalid("$where 안에 폴더 밖을 가리키는 이름이 있어 올릴 수 없습니다.")
         }
+        // 폴더 구분은 압축의 `/` 만 — 메일 첨부 이름은 폴더가 없다. 조각마다 파일 이름 글자 규칙 (§4-10)
+        (if (where == "압축 파일") n.split('/') else listOf(n)).forEach { FileNames.check(it, "$where 안의 ") }
         if (n.endsWith("/")) return
         // Windows 는 끝의 점 · 빈칸을 지우고 연다 — `a.exe.` 도 실행 파일이다
         val last = n.substringAfterLast('/').trimEnd('.', ' ').lowercase()

@@ -196,6 +196,25 @@ class UploadTypeTest {
     }
 
     @Test
+    fun `파일 이름에 쓸 수 없는 글자는 압축 안 · 메일 첨부 어디서든 거절한다`() {
+        val bad = "쓸 수 없는 글자"
+        for (n in listOf("run.e\\xe", "a:b.txt", "a*.txt", "a?.txt", "a\".txt", "a<b>.txt", "a|b.txt", "r\u202Eexe.txt", "a\u0001.txt")) {
+            // zip 은 `\` · 제어 글자를 구조 검사(ZipLayout)가 먼저 거절한다
+            rejected("a.zip", zip("d/$n" to "x"))
+            assertTrue(bad in rejected("a.tar", tar("d/$n")), n)
+            assertTrue(bad in rejected("a.7z", sevenZ("d/$n")), n)
+        }
+        // 메일 머리글 안에서 따옴표 · 제어 글자는 머리글 문법이 먼저 끊는다 — 나머지 글자를 본다
+        for (n in listOf("run.e\\xe", "xa:b.txt", "a*.txt", "a?.txt", "a<b>.txt", "a|b.txt", "r\u202Eexe.txt")) {
+            assertTrue(bad in rejected("a.eml", eml(n)), n)
+        }
+        // 메일 첨부 이름에는 폴더가 없다 — `/` 도 거절
+        assertTrue(bad in rejected("a.eml", eml("d/a.pdf")))
+        // 압축의 폴더 구분 `/` 와 보통 이름은 받는다
+        assertEquals("application/zip", ok("a.zip", zip("폴더/보고서 (1).pdf" to "x", "a/b/c.txt" to "y")).mime)
+    }
+
+    @Test
     fun `메일 — 실행 파일 · 매크로 문서 · 압축 첨부는 이름을 어떻게 적어도 거절한다`() {
         assertTrue("메일 안에 실행할 수 있는 파일(.exe)" in rejected("a.eml", eml("a.pdf", "setup.exe")))
         assertTrue("실행할 수 있는 파일(.xlsm)" in rejected("a.eml", eml("보고.xlsm")))
@@ -442,7 +461,7 @@ class UploadTypeTest {
         assertTrue(out in rejected("a.tar", tarLinks("d -> e", "d -> f")))
         // \ 를 구분자로 읽으면 밖
         assertTrue(out in rejected("a.tar", tarLinks("l -> ..\\x")))
-        assertTrue(out in rejected("a.tar", tarLinks("a\\b -> ../..")))
+        assertTrue("쓸 수 없는 글자" in rejected("a.tar", tarLinks("a\\b -> ../..")))
         // 고리 — 따라가기 상한
         assertTrue(out in rejected("a.tar", tarLinks("a -> b", "b -> a", "x -> a/y")))
     }

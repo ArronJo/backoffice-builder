@@ -610,15 +610,10 @@ class Attachments(
     }
 
     private fun cleanName(raw: String?): String {
-        val name =
-            raw
-                .orEmpty()
-                .substringAfterLast('/')
-                .substringAfterLast('\\')
-                .trim()
-        if (name.isEmpty() || name.length > MAX_NAME || name.any(Char::isISOControl)) throw ApiException.invalid("파일 이름이 올바르지 않습니다.")
-        // 서식 글자(Cf — 쌍방향 제어 U+202E · 폭 없는 글자 U+200B 등) — 확장자가 다르게 보이거나 같아 보이는 이름이 생긴다 (모의해킹 6차 판단, 사용자 결정 2026-12-10)
-        if (name.codePoints().anyMatch { Character.getType(it).toByte() == Character.FORMAT }) throw ApiException.invalid("파일 이름에 쓸 수 없는 글자가 있습니다.")
+        val name = raw.orEmpty().trim()
+        if (name.isEmpty() || name.length > MAX_NAME) throw ApiException.invalid("파일 이름이 올바르지 않습니다.")
+        // 경로 구분 글자 · Windows 금지 글자 · 제어 · 서식 글자(U+202E 등)는 잘라 내지 않고 거절한다 (§4-10, 사용자 결정 2026-12-22 — 전: 경로를 잘라 냄)
+        FileNames.check(name, "")
         return name
     }
 
