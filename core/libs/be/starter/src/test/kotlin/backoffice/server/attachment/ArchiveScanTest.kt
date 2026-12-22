@@ -20,10 +20,19 @@ class ArchiveScanTest {
     private fun rejected(scan: () -> Unit): String = assertThrows<ApiException> { scan() }.message.orEmpty()
 
     @Test
+    fun `메일은 zip 안에 든 것만 받는다 — 직접 올리거나 tar · 7z 에 넣으면 거절한다`() {
+        val inspector = AttachmentInspector()
+        val all = UploadType.entries.toSet()
+        assertTrue("zip 으로 압축해" in rejected { inspector.inspect("a.EML", "From: a@example.com\r\n\r\nx".toByteArray(), all) })
+        assertDoesNotThrow { ArchiveScan.name("메일/a.eml", mail = true) }
+        for (n in listOf("a.eml", "d/a.EML", "a.eml. ")) assertTrue("zip 으로 압축한 것만" in rejected { ArchiveScan.name(n) }, n)
+        assertTrue("다른 압축 파일" in rejected { ArchiveScan.name("a.rar", mail = true) })
+    }
+
+    @Test
     fun `압축 안의 설치 · 원격 접속 · 바로가기 형식과 macOS 묶음 폴더는 거절하고 파이썬 · 인증서는 받는다`() {
         for (n in listOf("a.application", "a.Library-MS", "a.rdp", "a.jnlp", "a.theme", "a.shtml", "a.ott", "a.fodt", "a.msu")) {
             assertTrue("실행할 수 있는 파일" in rejected { ArchiveScan.name(n) }, n)
-            assertTrue("실행할 수 있는 파일" in rejected { ArchiveScan.name(n, "메일") }, n)
         }
         for (n in listOf("Evil.app/", "Evil.app/Contents/MacOS/Evil", "d/Setup.pkg/Contents/x", "Evil.APP./x")) {
             assertTrue("실행할 수 있는 파일" in rejected { ArchiveScan.name(n) }, n)

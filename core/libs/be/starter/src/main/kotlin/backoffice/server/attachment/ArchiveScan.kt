@@ -32,7 +32,7 @@ internal object ArchiveScan {
                 throw unreadable()
             } ?: throw tooMany()
         for (e in entries) {
-            entry(e.name)
+            entry(e.name, mail = true)
             if (e.link) throw link()
         }
     }
@@ -101,31 +101,35 @@ internal object ArchiveScan {
     ) = (attributes ushr 16) and S_IFMT == S_IFLNK || (!directory && attributes and REPARSE_POINT != 0)
 
     /** 압축 안 항목 — 이름이 없으면 거절한다(푸는 프로그램이 이름을 지어 붙인다) */
-    private fun entry(raw: String?) {
+    private fun entry(
+        raw: String?,
+        mail: Boolean = false,
+    ) {
         if (raw.isNullOrBlank()) throw ApiException.invalid("압축 파일 안에 이름이 없는 항목이 있어 올릴 수 없습니다.")
-        name(raw)
+        name(raw, mail)
     }
 
-    /** 항목 이름 하나를 판정한다 — [where] 는 안내 문구의 그릇 이름 (메일 첨부도 같은 규칙, [MailScan]) */
+    /** 항목 이름 하나를 판정한다 — [mail] 은 메일(eml)을 받는 그릇인가(zip 만) */
     fun name(
         raw: String?,
-        where: String = "압축 파일",
+        mail: Boolean = false,
     ) {
         val n = raw ?: return
         if (n.isBlank()) return
         if (n.startsWith("/") || n.startsWith("\\") || DRIVE.containsMatchIn(n) || n.split('/', '\\').any { it.trim() == ".." }) {
-            throw ApiException.invalid("$where 안에 폴더 밖을 가리키는 이름이 있어 올릴 수 없습니다.")
+            throw ApiException.invalid("압축 파일 안에 폴더 밖을 가리키는 이름이 있어 올릴 수 없습니다.")
         }
-        // 폴더 구분은 압축의 `/` 만 — 메일 첨부 이름은 폴더가 없다. 조각마다 파일 이름 글자 규칙 (§4-10)
-        (if (where == "압축 파일") n.split('/') else listOf(n)).forEach { FileNames.check(it, "$where 안의 ") }
+        // 폴더 구분 `/` 로 나눈 조각마다 파일 이름 글자 규칙 (§4-10)
+        n.split('/').forEach { FileNames.check(it, "압축 파일 안의 ") }
         // macOS 앱 · 설치 묶음은 파일이 아니라 폴더다 — 지나는 폴더 이름도 본다 (보안 점검 F23)
         n.split('/').map(::extension).firstOrNull { it in BUNDLES }?.let {
-            throw ApiException.invalid("$where 안에 실행할 수 있는 파일(.$it)이 있어 올릴 수 없습니다.")
+            throw ApiException.invalid("압축 파일 안에 실행할 수 있는 파일(.$it)이 있어 올릴 수 없습니다.")
         }
         if (n.endsWith("/")) return
         val ext = extension(n.substringAfterLast('/'))
-        if (ext in EXECUTABLE) throw ApiException.invalid("$where 안에 실행할 수 있는 파일(.$ext)이 있어 올릴 수 없습니다.")
-        if (ext in ARCHIVES) throw ApiException.invalid("$where 안에 ${if (where == "압축 파일") "다른 " else ""}압축 파일(.$ext)이 있어 올릴 수 없습니다. 안의 내용을 확인할 수 없습니다.")
+        if (ext in EXECUTABLE) throw ApiException.invalid("압축 파일 안에 실행할 수 있는 파일(.$ext)이 있어 올릴 수 없습니다.")
+        if (ext in ARCHIVES) throw ApiException.invalid("압축 파일 안에 다른 압축 파일(.$ext)이 있어 올릴 수 없습니다. 안의 내용을 확인할 수 없습니다.")
+        if (ext == "eml" && !mail) throw ApiException.invalid("메일 파일(.eml)은 zip 으로 압축한 것만 올릴 수 있습니다.")
     }
 
     /** Windows 는 끝의 점 · 빈칸을 지우고 연다 — `a.exe.` 도 실행 파일이다 */

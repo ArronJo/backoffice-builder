@@ -22,8 +22,6 @@ pdfbox = "3.0.8"
 commons-compress = "1.28.0"
 # 7z 의 목록 부분이 LZMA 로 눌려 있어 Commons Compress 가 읽을 때 쓴다 (0BSD)
 xz = "1.13"
-# 메일(eml) 첨부의 안 검사 — 구조를 따라가며 첨부 이름을 읽는다. docs/21. 파일 저장.md §4-9-4 (사용자 결정, 2026-12-21)
-mime4j = "0.8.16"
 ktlint = "1.8.0"
 archunit = "1.5.1"
 cyclonedx-gradle = "3.6.1"
@@ -36,7 +34,6 @@ tika-core = { module = "org.apache.tika:tika-core", version.ref = "tika" }
 pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 xz = { module = "org.tukaani:xz", version.ref = "xz" }
-mime4j-core = { module = "org.apache.james:apache-mime4j-core", version.ref = "mime4j" }
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 jackson2-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson2" }
 jackson3-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson3" }

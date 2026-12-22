@@ -83,7 +83,7 @@ class UploadTypeSettingsTest {
 
         // 기본값 — 요청한 형식이 모두 켜져 있다
         val start = exts(owner)
-        for (e in listOf("txt", "log", "sql", "md", "csv", "hwp", "hwpx", "ai", "eml", "gif", "bmp", "zip", "tar", "7z", "ogg", "pdf", "xlsx")) {
+        for (e in listOf("txt", "log", "sql", "md", "csv", "hwp", "hwpx", "ai", "gif", "bmp", "zip", "tar", "7z", "ogg", "pdf", "xlsx")) {
             assertTrue(e in start, "$e 가 기본으로 켜져 있지 않다: $start")
         }
         // rar 는 목록에서 뺐다 (2026-12-21) — 예전에 켜 둔 줄이 DB 에 남아 있어도 무시하고, 올리면 거절한다
@@ -108,6 +108,13 @@ class UploadTypeSettingsTest {
         val exe = owner.upload("/api/board/attachment/upload", n, "a.zip", zip("doc/a.txt", "setup.exe"))
         assertEquals(400, exe.status, exe.toString())
         assertTrue("실행할 수 있는 파일" in exe.message().orEmpty())
+
+        // 메일은 zip 안에 든 것만 받는다 (2026-12-22)
+        assertFalse("eml" in exts(owner))
+        val mail = "From: a@example.com\r\nTo: b@example.com\r\nSubject: hi\r\n\r\nbody\r\n".toByteArray()
+        assertEquals(400, owner.upload("/api/board/attachment/upload", n, "a.eml", mail).status)
+        val zipped = owner.upload("/api/board/attachment/upload", n, "mail.zip", zip("a.eml"))
+        assertEquals(200, zipped.status, zipped.toString())
 
         // primary-owner 만 바꾼다
         assertEquals(403, owner.post("/api/system-settings/upload-type", mapOf("name" to "txt", "enabled" to false)).status)

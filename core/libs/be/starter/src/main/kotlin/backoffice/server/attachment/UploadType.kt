@@ -4,6 +4,7 @@ package backoffice.server.attachment
  * 첨부로 받을 수 있는 형식 — 시스템이 내용으로 판별할 수 있는 형식만 둔다 (docs/21. 파일 저장.md §4-8).
  * primary-owner 가 시스템 설정에서 형식마다 켜고 끈다([UploadTypeSettings]). 실행 파일 · 스크립트는 이 목록에 없어 켤 수 없다.
  * rar 는 안을 볼 수 없어 2026-12-21 뺐다 — DB 에 남은 `upload-type:rar` 줄은 [ofKey] 가 null 이라 무시된다.
+ * eml 은 zip 안에 든 것만 받는다(2026-12-22) — 메일은 프로그램마다 첨부 이름을 다르게 읽어 검사를 피할 수 있다.
  * [detected] 는 Apache Tika 가 내용으로 판별한 형식(매개변수를 뗀 것) — 확장자와 맞지 않으면 거절한다 (§4-5).
  * [mime] 은 저장 · 내려줄 때 쓰는 형식 값이다. 판별 결과를 그대로 쓰지 않는다.
  */
@@ -32,7 +33,6 @@ enum class UploadType(
     MD(listOf("md"), Group.TEXT, "마크다운", Check.TEXT, "text/plain", emptySet()),
     CSV(listOf("csv"), Group.TEXT, "CSV", Check.TEXT, "text/csv", emptySet()),
     AI(listOf("ai"), Group.ILLUSTRATION, "일러스트레이터", Check.TYPE, "application/postscript", setOf("application/pdf", "application/postscript", "application/illustrator")),
-    EML(listOf("eml"), Group.MAIL, "메일", Check.LIST, "message/rfc822", setOf("message/rfc822")),
     ZIP(listOf("zip"), Group.ARCHIVE, "ZIP 압축", Check.LIST, "application/zip", setOf("application/zip", "application/x-tika-ooxml")),
     TAR(listOf("tar"), Group.ARCHIVE, "TAR 묶음", Check.LIST, "application/x-tar", setOf("application/x-tar")),
     SEVEN_Z(listOf("7z"), Group.ARCHIVE, "7z 압축", Check.LIST, "application/x-7z-compressed", setOf("application/x-7z-compressed")),
@@ -49,7 +49,6 @@ enum class UploadType(
         TEXT("텍스트"),
         IMAGE("이미지"),
         ILLUSTRATION("일러스트"),
-        MAIL("메일"),
         ARCHIVE("압축"),
         AUDIO("소리"),
     }
@@ -67,7 +66,7 @@ enum class UploadType(
         /** 글자 파일인지 확인 — 0 바이트가 없다 */
         TEXT("글자 파일인지 확인"),
 
-        /** 압축 · 메일 안의 이름 목록 검사 — 실행 파일 · 다른 압축 · 암호 (§4-9) */
+        /** 압축 안의 이름 목록 검사 — 실행 파일 · 다른 압축 · 암호 (§4-9) */
         LIST("안의 목록 검사"),
 
         /** 형식만 확인 — 안의 악성 내용은 보지 못한다 */

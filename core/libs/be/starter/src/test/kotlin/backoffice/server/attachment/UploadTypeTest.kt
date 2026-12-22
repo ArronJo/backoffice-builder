@@ -121,7 +121,6 @@ class UploadTypeTest {
                 "a.sql" to "SELECT 1;\n".toByteArray(),
                 "a.md" to "# 제목\n".toByteArray(),
                 "a.csv" to "이름,나이\n홍길동,3\n".toByteArray(),
-                "a.eml" to "From: a@example.com\r\nTo: b@example.com\r\nSubject: hi\r\nDate: Wed, 17 Dec 2026 10:00:00 +0900\r\nMIME-Version: 1.0\r\n\r\nbody\r\n".toByteArray(),
                 "a.gif" to gif,
                 "a.bmp" to bmp(),
                 "a.hwp" to OLE + ByteArray(504) + "HWP Document File".toByteArray() + ByteArray(1000),
@@ -173,31 +172,8 @@ class UploadTypeTest {
         assertEquals(null, UploadType.ofKey("rar"))
     }
 
-    /** 첨부 이름 [names] 를 단 multipart 메일. [part] 로 조각 머리글을 바꿔 쓸 수 있다 */
-    private fun eml(
-        vararg names: String,
-        part: (
-            String,
-        ) -> String = { "Content-Type: application/octet-stream; name=\"$it\"\r\nContent-Disposition: attachment; filename=\"$it\"\r\nContent-Transfer-Encoding: base64" },
-    ): ByteArray {
-        val b = StringBuilder(MAIL_HEAD + "Content-Type: multipart/mixed; boundary=\"XX\"\r\n\r\n--XX\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n본문\r\n")
-        for (n in names) b.append("--XX\r\n${part(n)}\r\n\r\nQUFBQQ==\r\n")
-        return b.append("--XX--\r\n").toString().toByteArray()
-    }
-
     @Test
-    fun `메일 — 문서 · 글자 첨부는 받고 원본을 그대로 둔다`() {
-        val raw = eml("보고서.pdf", "메모.txt")
-        val c = ok("a.eml", raw)
-        assertEquals("message/rfc822", c.mime)
-        assertTrue(c.bytes.contentEquals(raw))
-        // 전달 메일 한 겹(안에 pdf)은 받는다
-        val fwd = MAIL_HEAD + "Content-Type: multipart/mixed; boundary=\"XX\"\r\n\r\n--XX\r\nContent-Type: message/rfc822\r\n\r\n" + String(eml("a.pdf")) + "\r\n--XX--\r\n"
-        assertEquals("message/rfc822", ok("b.eml", fwd.toByteArray()).mime)
-    }
-
-    @Test
-    fun `파일 이름에 쓸 수 없는 글자는 압축 안 · 메일 첨부 어디서든 거절한다`() {
+    fun `파일 이름에 쓸 수 없는 글자는 압축 안 어디서든 거절한다`() {
         val bad = "쓸 수 없는 글자"
         for (n in listOf("run.e\\xe", "a:b.txt", "a*.txt", "a?.txt", "a\".txt", "a<b>.txt", "a|b.txt", "r\u202Eexe.txt", "a\u0001.txt")) {
             // zip 은 `\` · 제어 글자를 구조 검사(ZipLayout)가 먼저 거절한다
@@ -205,46 +181,8 @@ class UploadTypeTest {
             assertTrue(bad in rejected("a.tar", tar("d/$n")), n)
             assertTrue(bad in rejected("a.7z", sevenZ("d/$n")), n)
         }
-        // 메일 머리글 안에서 따옴표 · 제어 글자는 머리글 문법이 먼저 끊는다 — 나머지 글자를 본다
-        for (n in listOf("run.e\\xe", "xa:b.txt", "a*.txt", "a?.txt", "a<b>.txt", "a|b.txt", "r\u202Eexe.txt")) {
-            assertTrue(bad in rejected("a.eml", eml(n)), n)
-        }
-        // 메일 첨부 이름에는 폴더가 없다 — `/` 도 거절
-        assertTrue(bad in rejected("a.eml", eml("d/a.pdf")))
         // 압축의 폴더 구분 `/` 와 보통 이름은 받는다
         assertEquals("application/zip", ok("a.zip", zip("폴더/보고서 (1).pdf" to "x", "a/b/c.txt" to "y")).mime)
-    }
-
-    @Test
-    fun `메일 — 실행 파일 · 매크로 문서 · 압축 첨부는 이름을 어떻게 적어도 거절한다`() {
-        assertTrue("메일 안에 실행할 수 있는 파일(.exe)" in rejected("a.eml", eml("a.pdf", "setup.exe")))
-        assertTrue("실행할 수 있는 파일(.xlsm)" in rejected("a.eml", eml("보고.xlsm")))
-        assertTrue("메일 안에 압축 파일(.zip)" in rejected("a.eml", eml("inner.zip")))
-        assertTrue("폴더 밖" in rejected("a.eml", eml("../../x.txt")))
-        // name 만 있는 조각 · RFC 2231 이어 쓰기 · 글자 인코딩 · RFC 2047 인코딩 — 풀어서 본다
-        assertTrue(".exe" in rejected("a.eml", eml("x") { "Content-Type: application/octet-stream; name=\"run.exe\"" }))
-        assertTrue(".exe" in rejected("a.eml", eml("x") { "Content-Type: application/octet-stream; name*0=\"a.e\"; name*1=\"xe\"" }))
-        assertTrue(".exe" in rejected("a.eml", eml("x") { "Content-Disposition: attachment; filename*=UTF-8''%61%2Eexe" }))
-        assertTrue(".exe" in rejected("a.eml", eml("x") { "Content-Disposition: attachment; filename=\"=?UTF-8?B?YS5leGU=?=\"" }))
-        // 안을 볼 수 없게 감싼 조각
-        assertTrue("암호화 · 서명" in rejected("a.eml", eml("x") { "Content-Type: application/pkcs7-mime; smime-type=enveloped-data" }))
-        assertTrue("암호화 · 서명" in rejected("a.eml", eml("x") { "Content-Type: application/ms-tnef; name=\"winmail.dat\"" }))
-        // 전달 메일 안의 실행 파일
-        val fwd = MAIL_HEAD + "Content-Type: multipart/mixed; boundary=\"XX\"\r\n\r\n--XX\r\nContent-Type: message/rfc822\r\n\r\n" + String(eml("a.exe")) + "\r\n--XX--\r\n"
-        assertTrue(".exe" in rejected("b.eml", fwd.toByteArray()))
-    }
-
-    @Test
-    fun `메일 — 너무 깊이 겹치거나 조각이 너무 많거나 읽을 수 없으면 거절한다`() {
-        var nested = String(eml("a.pdf"))
-        repeat(MailScan.MAX_MESSAGES) { nested = MAIL_HEAD + "Content-Type: message/rfc822\r\n\r\n" + nested }
-        assertTrue("너무 깊어" in rejected("a.eml", nested.toByteArray()))
-        var multi = "본문\r\n"
-        repeat(MailScan.MAX_NESTING + 1) { multi = "Content-Type: multipart/mixed; boundary=\"B$it\"\r\n\r\n--B$it\r\n$multi\r\n--B$it--\r\n" }
-        assertTrue("너무 깊어" in rejected("b.eml", (MAIL_HEAD + multi).toByteArray()))
-        assertTrue("첨부가 너무 많습니다" in rejected("c.eml", eml(*Array(MailScan.MAX_PARTS) { "f$it.txt" })))
-        // 머리글 한 줄이 상한을 넘는다 — 500 이 아니라 거절
-        assertTrue("메일 파일을 읽을 수 없습니다" in rejected("d.eml", eml("x") { "Content-Type: text/plain; x=\"" + "a".repeat(5000) + "\"" }))
     }
 
     @Test
@@ -252,7 +190,7 @@ class UploadTypeTest {
         val exe = "MZ".toByteArray() + ByteArray(64) + "This program cannot be run in DOS mode".toByteArray()
         assertTrue("글자 파일이 아닙니다" in rejected("a.txt", exe))
         assertTrue("글자 파일이 아닙니다" in rejected("a.csv", "a,b\n".toByteArray() + byteArrayOf(0) + "c".toByteArray()))
-        for (name in listOf("a.zip", "a.7z", "a.eml", "a.ogg", "a.hwp", "a.ai", "a.tar")) {
+        for (name in listOf("a.zip", "a.7z", "a.ogg", "a.hwp", "a.ai", "a.tar")) {
             assertTrue("확장자와 맞지 않습니다" in rejected(name, exe), name)
         }
         // OLE 이지만 한글 서명이 없다 (옛 엑셀 · 워드)
@@ -322,7 +260,6 @@ class UploadTypeTest {
     }
 
     private companion object {
-        const val MAIL_HEAD = "From: a@example.com\r\nTo: b@example.com\r\nSubject: hi\r\nDate: Wed, 17 Dec 2026 10:00:00 +0900\r\nMIME-Version: 1.0\r\n"
         const val BMP_HEADER = 54
         const val BMP_INFO = 40
         const val BMP_PIXEL = 4
@@ -365,8 +302,6 @@ class UploadTypeTest {
         assertTrue("이름이 없는 항목" in rejected("a.zip", zip("ok.txt" to "x", "" to "x")))
         assertTrue("이름이 없는 항목" in rejected("a.zip", zip("  " to "x")))
         assertTrue("이름이 없는 항목" in rejected("a.tar", tar("ok.txt", " ")))
-        // 메일은 그대로 — 이름 없는 조각은 알고 둔 한계 (§4-9-3)
-        assertEquals("message/rfc822", ok("a.eml", eml("x") { "Content-Disposition: attachment; filename=\"\"" }).mime)
     }
 
     /** zip 을 만든 뒤 [unixMode] 를 Unix 에서 만든 항목의 바깥 속성으로 적는다 */

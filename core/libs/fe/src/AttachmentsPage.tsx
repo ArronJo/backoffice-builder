@@ -43,7 +43,7 @@ const KINDS = new Map([
   ['text/plain', '텍스트'],
   ['text/csv', 'CSV'],
   ['application/postscript', '일러스트레이터'],
-  ['message/rfc822', '메일'],
+  ['message/rfc822', '메일'], // 직접 올리는 형식에서 뺐다(2026-12-22) — 이미 올린 파일을 보일 때만 쓴다
   ['application/zip', 'ZIP'],
   ['application/x-tar', 'TAR'],
   ['application/x-7z-compressed', '7z'],

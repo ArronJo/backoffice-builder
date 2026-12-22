@@ -51,6 +51,7 @@ class AttachmentInspector {
         allowed: Set<UploadType> = UploadType.entries.filterTo(LinkedHashSet()) { it.defaultOn },
     ): Checked {
         val ext = name.substringAfterLast('.', "").lowercase()
+        if (ext == "eml" && UploadType.ZIP in allowed) throw ApiException.invalid("메일 파일(.eml)은 zip 으로 압축해 올리세요.")
         val type = UploadType.ofExt(ext)?.takeIf { it in allowed } ?: throw notAllowed(allowed)
         val detected = tika.detect(raw).substringBefore(';').trim()
         return when (type) {
@@ -65,7 +66,6 @@ class AttachmentInspector {
             UploadType.ZIP -> archive(raw, detected, type, ArchiveScan::zip)
             UploadType.TAR -> archive(raw, detected, type, ArchiveScan::tar)
             UploadType.SEVEN_Z -> archive(raw, detected, type, ArchiveScan::sevenZ)
-            UploadType.EML -> archive(raw, detected, type, MailScan::scan)
             else -> if (type.check == UploadType.Check.TEXT) text(raw, detected, type) else typed(raw, detected, type)
         }
     }
