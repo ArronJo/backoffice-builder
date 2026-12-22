@@ -9,6 +9,14 @@ type PopupItem = { number: string; kind: string; title: string; content: string 
 
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
 
+/** 그림은 한 장씩 차례로 받는다 — 서버는 한 계정에 내려받기 자리를 하나만 준다 (docs/21. 파일 저장.md §5-12) */
+let lastImage: Promise<unknown> = Promise.resolve();
+function inOrder<T>(work: () => Promise<T>): Promise<T> {
+  const next = lastImage.then(work);
+  lastImage = next.catch(() => undefined);
+  return next;
+}
+
 /**
  * 서버가 검사 · 재인코딩한 이미지만 그린다. POST 로 받아 data: 주소로 바꾼다 —
  * 화면 보안 정책(CSP)에 blob: 을 더하지 않고, 형식이 JPEG · PNG 가 아니면 그리지 않는다.
@@ -18,7 +26,7 @@ export function SecureImage({ path, number, id, alt, fill }: { path: string; num
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
-    void postFile(path, { number, id })
+    void inOrder(() => (alive ? postFile(path, { number, id }) : Promise.reject(new Error('closed'))))
       .then(({ blob }) => {
         if (!IMAGE_TYPES.has(blob.type)) throw new Error('image type');
         const reader = new FileReader();

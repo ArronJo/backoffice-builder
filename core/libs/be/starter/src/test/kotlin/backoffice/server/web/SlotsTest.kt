@@ -2,12 +2,18 @@ package backoffice.server.web
 
 import backoffice.server.access.IpPrefix
 import backoffice.server.attachment.AttachmentLimits
+import backoffice.server.attachment.DownloadSlots
 import backoffice.server.attachment.SlotDeadline
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /** 보안 스캔(2026-12-11) 조치의 회귀 시험 — 업로드 자리 · 서버 자리 반납 · 주소 묶기 */
 class SlotsTest {
@@ -31,6 +37,32 @@ class SlotsTest {
         held.release()
         held.release()
         assertEquals(1, gate.availablePermits(), "자리가 두 번 반납돼 상한보다 늘었다")
+    }
+
+    @Test
+    fun `내려받기 자리 — 온 순서대로 기다리고, 자리를 놓자마자 다시 온 계정은 먼저 기다린 사람 뒤에 선다`() {
+        val slots = DownloadSlots()
+
+        fun ctx(who: String) = RequestContext("127.0.0.1", "/api/board/attachment/download", "POST", ByteArray(0)).also { it.actor = who }
+
+        fun ask(who: String) = ctx(who).let { c -> CompletableFuture.supplyAsync { c.also { slots.before(it, true) } }.also { Thread.sleep(100) } }
+        val busy = (1..4).map { ctx("slow$it").also { c -> slots.before(c, true) } }
+        val victim = ask("victim")
+        assertFalse(victim.isDone, "자리가 없는데 잡았다")
+        // 자리를 쥔 계정의 다음 요청 — 그 계정의 앞 요청이 끝날 때까지 서버 줄에 서지 못한다
+        val again = ask("slow1")
+        busy[0].runAfterResponse()
+        val got = victim.get(5, TimeUnit.SECONDS)
+        assertFalse(again.isDone, "다시 온 계정이 먼저 기다린 사람을 앞질렀다")
+        got.runAfterResponse()
+        again.get(5, TimeUnit.SECONDS).runAfterResponse()
+        // 한 계정이 줄에 세울 수 있는 요청은 둘까지 — 셋째는 바로 거절
+        val line = (1..2).map { ask("slow2") }
+        assertEquals("UPLOAD_BUSY", (assertThrows<ExecutionException> { ask("slow2").get(5, TimeUnit.SECONDS) }.cause as ApiException).code)
+        busy.forEach { it.runAfterResponse() }
+        line.forEach { it.get(5, TimeUnit.SECONDS).runAfterResponse() }
+        // 권한이 없는 요청 · 다른 API 는 자리를 쓰지 않는다
+        assertFalse(ctx("x").also { slots.before(it, false) }.downloadSlot)
     }
 
     @Test

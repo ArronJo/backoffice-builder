@@ -93,6 +93,9 @@ class RequestContext(
     var hashes: backoffice.server.auth.HashAhead.Done? = null
     var chainVerified: backoffice.server.audit.ChainChecks.VerifyResult? = null
 
+    /** 내려받기 자리를 잡았는가 ([backoffice.server.attachment.DownloadSlots]) */
+    var downloadSlot = false
+
     /** 기록을 남기지 못했을 때 화면에 보일 문구 — 다운로드는 따로 정해져 있다 (docs/07. 개인정보 처리.md §7-2) */
     var auditFailedMessage: String? = null
 

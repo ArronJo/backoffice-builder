@@ -30,7 +30,8 @@ const config: NextConfig = {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
   // 화면 서버가 /api 로 넘기는 본문 상한(기본 10MB) — 넘으면 조용히 잘린다. 업로드 상한 30MB + multipart 머리글 (docs/21. 파일 저장.md §5)
-  experimental: { proxyClientMaxBodySize: '32mb' },
+  // 전달을 기다리는 시간(기본 30초) — 내려받기 · 첨부 검사는 차례를 30초까지 기다리므로 그보다 길게 둔다 (docs/21. 파일 저장.md §5-3)
+  experimental: { proxyClientMaxBodySize: '32mb', proxyTimeout: 60_000 },
   // 이미지 최적화 주소(/_next/image)를 쓰지 않는다 — 앱이 next/image 를 쓰지 않고, 남의 요청으로 서버가 이미지를 가공하지 않게 한다
   images: { unoptimized: true },
   poweredByHeader: false,

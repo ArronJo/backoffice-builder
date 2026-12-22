@@ -7,6 +7,7 @@ import backoffice.server.account.Accounts
 import backoffice.server.auth.HashAhead
 import backoffice.server.auth.Role
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -15,8 +16,11 @@ import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.nio.file.Files
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** 보안 점검(2026-12-22)에서 고친 것 — 직원 이름 · 거절한 업로드 기록 · 그림 여러 장 · 사번 글자 */
 @SpringBootTest(classes = [Application::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -149,6 +153,50 @@ class ReviewFixTest {
         } finally {
             flood.shutdownNow()
             jdbc.sql("DELETE FROM bo_ip_block").update()
+        }
+    }
+
+    @Test
+    fun `계정 넷이 받지 않고 버텨도 다른 사람은 차례를 기다려 내려받고, 기다리는 동안 쓰기는 막히지 않는다`() {
+        val owner = who("owner206", Role.OWNER, "직원")
+        val content = """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"내용"}]}]}"""
+        val number = owner.post("/api/board/create", mapOf("title" to "큰 파일", "content" to content)).body["number"].asString()
+
+        fun upload(
+            name: String,
+            bytes: Int,
+        ) = owner.upload("/api/board/attachment/upload", number, name, ByteArray(bytes) { 'a'.code.toByte() }).body["id"].asString()
+        val big = upload("big.txt", 25 * 1024 * 1024)
+        val small = upload("small.txt", 10)
+        val slow = (1..4).map { who("slow206$it", Role.OWNER, "직원") }
+        val path = "/api/board/attachment/download"
+        val sockets =
+            slow.map { b ->
+                val body = """{"number":"$number","id":"$big","reason":"확인"}""".toByteArray()
+                Socket().apply {
+                    receiveBufferSize = 4096
+                    connect(InetSocketAddress("127.0.0.1", this@ReviewFixTest.port))
+                    getOutputStream().write(
+                        "POST $path HTTP/1.1\r\nHost: 127.0.0.1\r\n".toByteArray() +
+                            "Cookie: __Host-sid=${b.cookie}; sid=${b.cookie}\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray() + body,
+                    )
+                    // 응답이 시작됐다 = 자리를 쥐었다
+                    assertEquals("HTTP/1.1 200", String(getInputStream().readNBytes(12)))
+                }
+            }
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val waiting = pool.submit<Int> { owner.postRaw(path, mapOf("number" to number, "id" to small, "reason" to "확인")).first }
+            Thread.sleep(500)
+            assertFalse(waiting.isDone, "자리가 다 찼는데 기다리지 않았다")
+            val t0 = System.nanoTime()
+            assertEquals(200, slow[0].post("/api/board/create", mapOf("title" to "쓰기", "content" to content)).status)
+            assertTrue((System.nanoTime() - t0) / 1_000_000 < 2000, "기다리는 요청이 DB 쓰기 잠금을 쥐고 있다")
+            sockets[0].close()
+            assertEquals(200, waiting.get(30, TimeUnit.SECONDS))
+        } finally {
+            sockets.forEach(Socket::close)
+            pool.shutdownNow()
         }
     }
 }

@@ -125,14 +125,13 @@ class Attachments(
     private val inspector: AttachmentInspector,
     private val types: UploadTypeSettings,
     private val scanner: ObjectProvider<FileScanner>,
+    private val downloads: DownloadSlots,
     props: BackofficeProperties,
 ) {
     private val log = LoggerFactory.getLogger(Attachments::class.java)
     private val crypto = FileCrypto(upload.cipher)
     private val root: Path = Path.of(props.upload.dir).toAbsolutePath().normalize()
     private val uploads = Semaphore(AttachmentLimits.MAX_CONCURRENT)
-    private val downloads = Semaphore(AttachmentLimits.MAX_CONCURRENT)
-    private val heldBy = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     init {
         if (scanner.ifAvailable == null) log.warn("!!! 파일 악성코드 검사 경고 — 검사기가 연결되지 않았다. 업로드 파일을 검사 없이 UNSCANNED 로 저장한다 (docs/21. 파일 저장.md §9-4)")
@@ -339,27 +338,26 @@ class Attachments(
         val row = list(menu, q.number).firstOrNull { it.id == q.id } ?: throw ApiException.notFound()
         Downloads.declare(req, q.reason, emptyList(), row.mime, false)
         RequestContext.of(req).requestBody = linkedMapOf("menu" to menu, "number" to q.number, "id" to q.id)
-        return heldUntilSent(downloads, req) {
-            val stored = stored(menu, q.number, q.id) ?: throw ApiException.notFound()
-            val path = resolve(stored.path)
-            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                log.error("첨부 파일이 디스크에 없다 — id={}", q.id)
-                throw ApiException.notFound()
-            }
-            val plain = crypto.open(q.id, stored.fileKey, Files.readAllBytes(path))
-            ResponseEntity
-                .ok()
-                .header(
-                    HttpHeaders.CONTENT_DISPOSITION,
-                    ContentDisposition
-                        .attachment()
-                        .filename(row.name, Charsets.UTF_8)
-                        .build()
-                        .toString(),
-                ).header("X-Content-Type-Options", "nosniff")
-                .contentType(MediaType.parseMediaType(row.mime))
-                .body(plain)
+        downloads.require(RequestContext.of(req))
+        val stored = stored(menu, q.number, q.id) ?: throw ApiException.notFound()
+        val path = resolve(stored.path)
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            log.error("첨부 파일이 디스크에 없다 — id={}", q.id)
+            throw ApiException.notFound()
         }
+        val plain = crypto.open(q.id, stored.fileKey, Files.readAllBytes(path))
+        return ResponseEntity
+            .ok()
+            .header(
+                HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition
+                    .attachment()
+                    .filename(row.name, Charsets.UTF_8)
+                    .build()
+                    .toString(),
+            ).header("X-Content-Type-Options", "nosniff")
+            .contentType(MediaType.parseMediaType(row.mime))
+            .body(plain)
     }
 
     /** 화면에 그릴 이미지 — 업로드 때 다시 인코딩한 JPEG · PNG 만 내려준다. 호출 전에 메뉴 권한을 확인한다 */
@@ -370,19 +368,18 @@ class Attachments(
     ): ResponseEntity<ByteArray> {
         val row = list(menu, ref.number).firstOrNull { it.id == ref.id && it.mime in IMAGE_TYPES } ?: throw ApiException.notFound()
         RequestContext.of(req).requestBody = linkedMapOf("menu" to menu, "number" to ref.number, "id" to ref.id)
-        return heldUntilSent(downloads, req) {
-            val stored = stored(menu, ref.number, ref.id) ?: throw ApiException.notFound()
-            val path = resolve(stored.path)
-            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw ApiException.notFound()
-            val plain = crypto.open(ref.id, stored.fileKey, Files.readAllBytes(path))
-            ResponseEntity
-                .ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .header("X-Content-Type-Options", "nosniff")
-                .header("Content-Security-Policy", "default-src 'none'; sandbox")
-                .contentType(MediaType.parseMediaType(row.mime))
-                .body(plain)
-        }
+        downloads.require(RequestContext.of(req))
+        val stored = stored(menu, ref.number, ref.id) ?: throw ApiException.notFound()
+        val path = resolve(stored.path)
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) throw ApiException.notFound()
+        val plain = crypto.open(ref.id, stored.fileKey, Files.readAllBytes(path))
+        return ResponseEntity
+            .ok()
+            .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Content-Security-Policy", "default-src 'none'; sandbox")
+            .contentType(MediaType.parseMediaType(row.mime))
+            .body(plain)
     }
 
     fun delete(
@@ -595,39 +592,6 @@ class Attachments(
         } finally {
             gate.release()
         }
-    }
-
-    /**
-     * 내려받기 자리 — 응답을 다 내보낼 때까지 쥐고 있는다. 처리기가 끝날 때 놓으면 평문(최대 30MB)이 응답 버퍼에 남아
-     * 느리게 받는 연결 수만큼 메모리를 잡는다
-     */
-    private inline fun <T> heldUntilSent(
-        gate: Semaphore,
-        req: HttpServletRequest,
-        work: () -> T,
-    ): T {
-        val ctx = RequestContext.current(req)
-        // 한 계정은 자리 하나까지 — 느리게 받는 한 사람이 서버의 내려받기 자리를 모두 잡지 못하게 (보안 스캔, 2026-12-11)
-        val who = ctx?.actor
-        if (who != null && !AccountSlots.take(heldBy, who)) throw AttachmentLimits.busy()
-        val held = SlotDeadline.take(gate)
-        if (held == null) {
-            if (who != null) AccountSlots.give(heldBy, who)
-            throw AttachmentLimits.busy()
-        }
-        if (ctx == null) {
-            try {
-                return work()
-            } finally {
-                held.release()
-            }
-        }
-        // runAfterResponse 는 등록한 일을 한 번만 돌린다 — 처리기가 실패해도 응답 뒤에 반납된다
-        ctx.afterResponse {
-            held.release()
-            if (who != null) AccountSlots.give(heldBy, who)
-        }
-        return work()
     }
 
     private fun cleanName(raw: String?): String {
