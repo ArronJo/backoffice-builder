@@ -5,6 +5,7 @@ import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.archivers.tar.TarConstants
+import org.apache.commons.compress.archivers.tar.TarUtils
 import org.apache.commons.compress.utils.SeekableInMemoryByteChannel
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -35,6 +36,31 @@ internal object ArchiveScan {
             entry(e.name, mail = true)
             if (e.link) throw link()
         }
+        try {
+            exactEnds(raw, entries)
+        } catch (_: IOException) {
+            throw unreadable()
+        }
+    }
+
+    /**
+     * 크기를 뒤에 적는 항목은 압축 자료가 적힌 크기에서 정확히 끝나는지 풀어 본다 — 일찍 끝나면 그 뒤에 숨긴 항목을 앞에서부터 읽는 프로그램이
+     * 꺼낸다 (보안 점검 F13, 2026-12-22). deflate 만 끝나는 자리를 스스로 알리므로 다른 방식은 받지 않는다. 푼 내용은 버린다
+     */
+    private fun exactEnds(
+        raw: ByteArray,
+        entries: List<ZipLayout.Entry>,
+    ) {
+        val buffer = ByteArray(BUFFER_BYTES)
+        var left = MAX_UNPACKED
+        for (e in entries) {
+            if (!e.descriptor || e.compressedSize == 0) continue
+            if (e.method != ZipLayout.METHOD_DEFLATED) throw unreadable()
+            ZipLayout.read(raw, e, buffer) { n ->
+                left -= n
+                if (left < 0) throw ApiException.invalid("압축을 풀면 너무 커서 올릴 수 없습니다.")
+            }
+        }
     }
 
     fun tar(raw: ByteArray) {
@@ -45,6 +71,8 @@ internal object ArchiveScan {
                     val e = s.nextEntry ?: break
                     if (list.size >= MAX_ENTRIES) throw tooMany()
                     entry(e.name)
+                    // 모르는 종류 · 본문이 달린 링크와 폴더는 푸는 프로그램마다 다음 머리글의 자리를 다르게 센다
+                    if (e.linkFlag !in TAR_FILES && (e.linkFlag !in TAR_EMPTY || e.size != 0L)) throw unreadable()
                     list += TarLinks.Item(e.name, if (e.isSymbolicLink) e.linkName.orEmpty() else null, if (e.isLink) e.linkName.orEmpty() else null)
                 }
             }
@@ -56,7 +84,9 @@ internal object ArchiveScan {
     }
 
     /**
-     * 머리글 블록마다 본다 — 전역 PAX 머리글(종류 `g`) · xstar 머리글(508 번지의 `tar\0`)이 있으면 읽기를 멈춘다.
+     * 머리글 블록마다 본다 — 검사합이 틀리면 거절한다. Commons Compress 는 그대로 읽지만 tar · bsdtar 는 그 블록을 버리고 다음 블록에서
+     * 머리글을 찾으므로, 틀린 머리글의 본문에 숨긴 항목을 꺼낸다 (보안 점검 F7, 2026-12-22).
+     * 전역 PAX 머리글(종류 `g`) · xstar 머리글(508 번지의 `tar\0`)이 있으면 읽기를 멈춘다.
      * 둘 다 푸는 프로그램마다 이름 · 링크를 다르게 읽는다. Commons Compress 는 전역 머리글을 항목으로 내주지 않아 여기서 본다.
      * `readRecord` 는 머리글 · 끝 표시 블록만 읽는다(본문은 읽지 않는다).
      */
@@ -66,6 +96,7 @@ internal object ArchiveScan {
         override fun readRecord(): ByteArray? =
             super.readRecord()?.also { r ->
                 if (r.size < XSTAR_END) return@also
+                if (r.any { it != 0.toByte() } && !TarUtils.verifyCheckSum(r)) throw IOException("checksum")
                 if (r[TYPE_AT] == TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER) throw IOException("pax global")
                 if (XSTAR.indices.all { r[XSTAR_AT + it] == XSTAR[it] }) throw IOException("xstar")
             }
@@ -148,6 +179,17 @@ internal object ArchiveScan {
     private const val S_IFLNK = 0xA000
     private const val REPARSE_POINT = 0x400
     private const val TYPE_AT = 156
+
+    /** 본문이 있는 tar 항목 — 보통 파일(옛 표기 0 · 연속 파일 7 포함) · GNU 성긴 파일 */
+    private val TAR_FILES = setOf(TarConstants.LF_OLDNORM, TarConstants.LF_NORMAL, TarConstants.LF_CONTIG, TarConstants.LF_GNUTYPE_SPARSE)
+
+    /** 본문이 없어야 하는 tar 항목 — 하드 링크 · 심볼릭 링크 · 장치 · 폴더 · FIFO */
+    private val TAR_EMPTY =
+        setOf(TarConstants.LF_LINK, TarConstants.LF_SYMLINK, TarConstants.LF_CHR, TarConstants.LF_BLK, TarConstants.LF_DIR, TarConstants.LF_FIFO)
+    private const val BUFFER_BYTES = 65_536
+
+    /** zip 을 풀어 보는 양의 상한 — 내용은 버리므로 메모리가 아니라 시간을 묶는다 */
+    private const val MAX_UNPACKED = 2L * 1024 * 1024 * 1024
     private const val XSTAR_AT = 508
     private val XSTAR = byteArrayOf('t'.code.toByte(), 'a'.code.toByte(), 'r'.code.toByte(), 0)
     private const val XSTAR_END = 512

@@ -11,6 +11,7 @@ import java.util.zip.Inflater
  * ① 파일 전체에서 이름을 읽고(`#41` 같은 16진 표기는 풀어서) ② `stream` 뒤의 자료가 deflate 로 풀리면 푼 내용에서도 이름을 읽는다.
  * 개체는 xref 가 가리키는 어느 자리에나 있을 수 있어 "스트림 안" 을 건너뛰지 않는다 — 파일의 모든 바이트를 본다.
  * ③ 개체 묶음이 zlib 하나가 아닌 방식으로 눌려 있으면 ② 로 안을 볼 수 없으므로, `obj` 낱말 뒤의 사전을 문법대로 읽어([Dict]) 그런 묶음을 거절한다.
+ * 개체 표(xref) 스트림도 같다 — 해석기가 여는 순간 통째로 풀어 메모리에 올리므로, zlib 하나로만 눌려 있고 항목 수가 상한 안이어야 한다.
  * 짧은 이름(`/JS` · `/AA`)은 찾지 않는다. 그림 자료의 바이트와 우연히 겹치고, 동작이 되려면 어차피 긴 이름(`/S /JavaScript`)이 함께 있어야 한다.
  * ④ 그림 스트림(`/Subtype /Image` 사전 바로 뒤의 `stream`)은 풀지 않는다 — 그림 자료에는 동작이 들 자리가 없고, 풀면 스캔 문서가 상한에 걸리고
  *    그림 바이트가 이름과 우연히 겹쳐 정상 문서를 거절한다. 개체 묶음 표시(③ 의 판정)가 함께 있으면 그림으로 보지 않는다 (모의해킹 6차 판단, 사용자 결정 2026-12-10).
@@ -145,6 +146,7 @@ internal object PdfScan {
     private fun checkObjectStreams(raw: ByteArray): Set<Int> {
         val images = HashSet<Int>()
         var budget = raw.size.toLong() * BUDGET_TIMES + BUDGET_BASE
+        var entriesLeft = MAX_XREF_ENTRIES
         var i = indexOf(raw, OBJ, 0)
         while (i >= 0) {
             val after = i + OBJ.size
@@ -155,7 +157,8 @@ internal object PdfScan {
                 val dict = Dict(raw, after)
                 dict.read()
                 budget -= dict.used
-                if (budget < 0 || dict.hidden()) throw ApiException.invalid("문서를 읽을 수 없습니다.")
+                entriesLeft -= dict.xrefEntries()
+                if (budget < 0 || entriesLeft < 0 || dict.hidden()) throw ApiException.invalid("문서를 읽을 수 없습니다.")
                 dict.imageStream()?.let(images::add)
             }
             i = indexOf(raw, OBJ, i + 1)
@@ -173,6 +176,10 @@ internal object PdfScan {
 
         /** `/Filter` 이름이 끝난 자리들 — 그 뒤의 값을 본다 */
         private val filters = ArrayList<Int>()
+
+        /** 맨 바깥 사전의 `/Index` · `/Size` 이름이 끝난 자리들 */
+        private val indexes = ArrayList<Int>()
+        private val sizes = ArrayList<Int>()
         val used: Int get() = at - start
 
         /** 사전을 끝까지(`>>`) 읽었는가 */
@@ -194,7 +201,11 @@ internal object PdfScan {
                     }
 
                     '/'.code -> {
-                        if (name() == "Filter") filters += at
+                        when (name()) {
+                            "Filter" -> filters += at
+                            "Index" -> if (depth == 1) indexes += at
+                            "Size" -> if (depth == 1) sizes += at
+                        }
                     }
 
                     '<'.code -> {
@@ -228,9 +239,57 @@ internal object PdfScan {
          * 묶음에 꼭 있어야 하는 `/N` 과 `/First` 가 함께 있거나 `/Extends` 가 있으면 묶음이다
          */
         fun hidden(): Boolean {
+            if (xref() && (names.any { it in OTHER_CODING - PARAMETERS } || filters.any { !onlyFlate(it, end) })) return true
             if (!bundle()) return false
-            val end = at
             return names.any { it in OTHER_CODING } || filters.any { !onlyFlate(it, end) }
+        }
+
+        /** 개체 표(xref) 스트림인가 — 해석기는 종류 이름이 없어도 자리만 맞으면 표로 읽는다. 글꼴 사전도 `/W` 를 쓰지만 아래 이름은 없다 */
+        private fun xref() = "XRef" in names || ("W" in names && (filters.isNotEmpty() || indexes.isNotEmpty() || sizes.isNotEmpty()))
+
+        /**
+         * 개체 표 스트림이 펼칠 항목 수 — 해석기는 이 수만큼 메모리에 항목을 만든다. 눌러 두면 작은 파일로 수억 개를 적을 수 있다 (보안 점검 F5, 2026-12-22).
+         * 숫자로 바로 적지 않았으면 셀 수 없으므로 상한을 넘긴 것으로 본다
+         */
+        fun xrefEntries(): Long {
+            if (!xref()) return 0
+            return if (indexes.isNotEmpty()) {
+                indexes.sumOf(::indexCount)
+            } else {
+                sizes.sumOf {
+                    at = it
+                    number()
+                }
+            }
+        }
+
+        /** `[처음 개수 처음 개수 …]` 의 개수 합 */
+        private fun indexCount(from: Int): Long {
+            at = from
+            skipBlank()
+            if (peek(0) != '['.code) return TOO_MANY
+            at++
+            var sum = 0L
+            var first = true
+            while (true) {
+                skipBlank()
+                if (peek(0) == ']'.code) return sum
+                val n = number()
+                if (n == TOO_MANY) return TOO_MANY
+                if (!first) sum += n
+                first = !first
+            }
+        }
+
+        private fun number(): Long {
+            skipBlank()
+            var n = 0L
+            val from = at
+            while (peek(0) in '0'.code..'9'.code) {
+                n = minOf(n * DECIMAL + (peek(0) - '0'.code), TOO_MANY)
+                at++
+            }
+            return if (at == from || (at < raw.size && peek(0) !in DELIMITERS)) TOO_MANY else n
         }
 
         /**
@@ -523,6 +582,14 @@ internal object PdfScan {
             "FFilter",
             "FDecodeParms",
         )
+
+    /** 개체 표 스트림은 예측기를 흔히 쓴다 */
+    private val PARAMETERS = setOf("DecodeParms", "DP")
+
+    /** 문서 하나의 개체 표 스트림이 적는 항목 수의 상한 — 30MB 문서의 개체 수를 넉넉히 넘는다 */
+    private const val MAX_XREF_ENTRIES = 1_000_000L
+    private const val TOO_MANY = 1_000_000_000_000L
+    private const val DECIMAL = 10
 
     /** 공백 — NUL · 탭 · LF · FF · CR · 빈칸 */
     private val BLANKS = setOf(0, 9, 10, 12, 13, 32)

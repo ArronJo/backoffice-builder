@@ -23,6 +23,8 @@ internal object ZipLayout {
         val dataStart: Int,
         /** 심볼릭 링크 — 만든 곳과 관계없이 바깥 속성의 파일 종류나 추가 칸이 링크를 가리킨다. 압축 검사가 거절한다 (docs/21. 파일 저장.md §4-9-6) */
         val link: Boolean,
+        /** 크기를 뒤에 적는 항목(자료 설명 기록) — 앞에서부터 읽는 프로그램은 압축 자료가 끝나는 자리로 다음 항목을 찾는다 */
+        val descriptor: Boolean,
     )
 
     /**
@@ -34,6 +36,8 @@ internal object ZipLayout {
         maxEntries: Int,
     ): List<Entry>? {
         val end = endRecord(raw)
+        // ZIP64 위치 기록 — 끝 기록의 값이 보통이어도 바로 앞 20바이트에 이것이 있으면 다른 목록을 따라가는 프로그램이 있다 (보안 점검 F11, 2026-12-22)
+        require(end < ZIP64_LOCATOR || u32(raw, end - ZIP64_LOCATOR) != ZIP64_LOCATOR_SIGNATURE)
         val count = u16(raw, end + END_COUNT)
         val dirSize = u32(raw, end + END_DIR_SIZE)
         val dirStart = u32(raw, end + END_DIR_START)
@@ -62,7 +66,8 @@ internal object ZipLayout {
                 (u32(raw, at + DIR_EXTERNAL) ushr 16).toInt() and S_IFMT == S_IFLNK ||
                     linkExtra(raw, at + DIR_FIXED + nameLength, u16(raw, at + DIR_EXTRA_LENGTH)) ||
                     linkExtra(raw, local.toInt() + LOCAL_FIXED + nameLength, u16(raw, local.toInt() + LOCAL_EXTRA_LENGTH))
-            out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt(), link)
+            val descriptor = u16(raw, local.toInt() + LOCAL_FLAGS) and FLAG_DESCRIPTOR != 0
+            out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt(), link, descriptor)
             next = dataEnd + descriptorLength(raw, local.toInt(), dataEnd.toInt(), dirStart.toInt())
             at += DIR_FIXED + nameLength + u16(raw, at + DIR_EXTRA_LENGTH) + u16(raw, at + DIR_COMMENT_LENGTH)
         }
@@ -182,11 +187,16 @@ internal object ZipLayout {
         }
     }
 
-    /** 끝 기록 — 파일의 맨 끝에 정확히 놓여야 한다(뒤에 다른 것이 붙지 않는다) */
+    /**
+     * 끝 기록 — 파일의 맨 끝에 정확히 놓여야 한다(뒤에 다른 것이 붙지 않는다). 뒤에서 처음 만나는 표시가 그것이어야 한다 —
+     * 건너뛰고 앞의 것을 고르면, 설명 칸에 숨긴 가짜 끝 기록을 고르는 프로그램이 다른 목록을 읽는다 (보안 점검 F12, 2026-12-22)
+     */
     private fun endRecord(raw: ByteArray): Int {
         val last = raw.size - END_FIXED
         for (i in last downTo maxOf(0, last - U16_MAX)) {
-            if (u32(raw, i) == END_SIGNATURE && i + END_FIXED + u16(raw, i + END_COMMENT_LENGTH) == raw.size) return i
+            if (u32(raw, i) != END_SIGNATURE) continue
+            require(i + END_FIXED + u16(raw, i + END_COMMENT_LENGTH) == raw.size)
+            return i
         }
         throw IOException("zip")
     }
@@ -246,7 +256,7 @@ internal object ZipLayout {
     private const val U16_MAX = 0xFFFF
     private const val U32_MAX = 0xFFFFFFFFL
     private const val METHOD_STORED = 0
-    private const val METHOD_DEFLATED = 8
+    const val METHOD_DEFLATED = 8
     private const val FLAG_ENCRYPTED = 0x1
     private const val FLAG_DESCRIPTOR = 0x8
     private const val EXTRA_HEAD = 4
@@ -267,6 +277,9 @@ internal object ZipLayout {
     private const val END_DIR_SIZE = 12
     private const val END_DIR_START = 16
     private const val END_COMMENT_LENGTH = 20
+
+    private const val ZIP64_LOCATOR = 20
+    private const val ZIP64_LOCATOR_SIGNATURE = 0x07064b50L
 
     private const val DIR_SIGNATURE = 0x02014b50L
     private const val DIR_FIXED = 46

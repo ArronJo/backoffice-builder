@@ -87,6 +87,7 @@ class AttachmentInspector {
         type: UploadType,
     ): Checked {
         if (!detected.startsWith("text/") || raw.any { it == ZERO }) throw ApiException.invalid("글자 파일이 아닙니다.")
+        if (type == UploadType.CSV) CsvScan.check(raw)
         return Checked(raw, type.mime)
     }
 
@@ -421,7 +422,7 @@ class AttachmentInspector {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
         try {
-            ZipLayout.open(raw, entry).use { factory.newSAXParser().parse(it, FieldScan()) }
+            ZipLayout.open(raw, entry).use { factory.newSAXParser().apply { setProperty(MAX_DEPTH_KEY, MAX_DEPTH) }.parse(it, FieldScan()) }
         } catch (_: org.xml.sax.SAXException) {
             throw ApiException.invalid("문서를 읽을 수 없습니다.")
         }
@@ -429,7 +430,7 @@ class AttachmentInspector {
 
     /**
      * 필드 코드를 Word 가 읽는 대로 다시 짠다 (보안 스캔, 2026-12-11 · 2026-12-21).
-     * - 필드는 `fldChar` 의 begin · separate · end 로 겹칠 수 있다. 안쪽 필드가 끝나면 그 결과 글자(`w:t`)를 바깥 필드의 코드에 이어 붙인다
+     * - 필드는 `fldChar` 의 begin · separate · end 로 겹칠 수 있다. 바깥 필드의 이름이 정해지기 전에 안쪽 필드가 오면 거절한다([unknown])
      *   — `QUOTE 68 68 69 65 85 84 79` 처럼 안쪽 필드로 `DDEAUTO` 를 만들어 내는 꼴을 잡는다. `fldSimple` 도 필드 하나로 본다
      * - 필드 요소(`fldChar` · `instrText` · `fldSimple`)는 WordprocessingML 이름공간에서만 받는다. 다른 이름공간의 같은 이름은 거절한다
      * - 아무것도 건너뛰지 않고 한 번에 다 읽는다. WordprocessingML 이 아닌 요소는 Word 가 버리거나(`mc:Ignorable` · 고르지 않은
@@ -438,33 +439,22 @@ class AttachmentInspector {
      *   ③ 바깥 필드가 코드를 읽는 중이면 글자를 둘 수 없다. 구역 안에서 열고 닫는 필드(글상자 속 PAGE 등)는 받는다
      */
     private class FieldScan : DefaultHandler() {
+        /** 모으는 필드 코드 — 필드 종류는 첫 낱말이라 공백을 뺀 앞 몇 글자([all] · [live])를 따로 둔다 */
         private class Buf {
             val text = StringBuilder()
 
-            /** 상한을 넘어 앞쪽을 잘라 냈다 — 첫 낱말(LINKED)은 자를 때 이미 봤다 */
-            var cut = false
+            /** 코드 자리의 모든 글자로 읽은 앞머리와, 지운 글자 · 본문 글자를 뺀 `instrText` 만으로 읽은 앞머리 — 어느 쪽으로 읽어도 걸리게 */
+            val all = StringBuilder()
+            val live = StringBuilder()
 
-            /** 앞에서부터 공백뿐이라고 확인한 길이 — 잘리기 전에는 글자가 뒤에만 붙으므로 확인한 앞쪽은 다시 보지 않는다 */
-            private var blankTo = 0
-
-            /**
-             * 잘리지 않았고 아직 공백뿐이다 — 다음에 붙는 글자가 첫 낱말이다 (`text.isBlank() && !cut` 와 같다).
-             * 결과 글자가 올 때마다 바깥 코드 전체를 다시 훑으면 공백으로 채운 코드 하나로 CPU 를 오래 쓴다 (보안 점검 F6, 2026-12-22)
-             */
-            fun blank(): Boolean {
-                if (cut) return false
-                while (blankTo < text.length && text[blankTo].isWhitespace()) blankTo++
-                return blankTo == text.length
-            }
+            /** [live] 가 비었을 때 안쪽 필드가 왔다 */
+            var orphan = false
         }
 
         private class Field(
-            /** 바깥 필드가 코드를 읽는 중에 열렸다 — 결과가 바깥 코드가 된다 */
-            val feeds: Boolean,
             val simple: Boolean = false,
         ) {
             val code = Buf()
-            val result = Buf()
             var inResult = false
         }
 
@@ -480,6 +470,9 @@ class AttachmentInspector {
         /** 필드 표시(fldChar) 밖에 놓인 instrText — 필드 경계까지 이어 붙여 필드 코드로 본다 */
         private var loose = Buf()
         private var instr = 0
+
+        /** 지금 요소가 지운 글자(`delInstrText`)가 아닌 `instrText` 인가 */
+        private var live = false
         private var text = 0
 
         override fun resolveEntity(
@@ -493,6 +486,7 @@ class AttachmentInspector {
             qName: String?,
             attributes: Attributes,
         ) {
+            if (localName in MAIL_MERGE && uri.orEmpty().contains("wordprocessingml")) throw ApiException.invalid("외부 자료에 연결하는 편지 병합 문서는 올릴 수 없습니다.")
             if (uri != W) {
                 if (localName in FIELD_PARTS) throw unreadable()
                 regions.addLast(Region(fields.size, fields.any { !it.inResult }))
@@ -501,6 +495,12 @@ class AttachmentInspector {
             when (localName) {
                 "instrText", "delInstrText" -> {
                     instr++
+                    live = localName == "instrText"
+                }
+
+                // 글꼴의 글자 번호로 적은 글자 — 무슨 글자인지 알 수 없으므로 안쪽 필드와 같이 본다
+                "sym" -> {
+                    fields.lastOrNull()?.takeIf { !it.inResult }?.let { unknown(it.code) }
                 }
 
                 "t", "delText" -> {
@@ -513,7 +513,7 @@ class AttachmentInspector {
 
                 "fldSimple" -> {
                     val field = open(simple = true)
-                    field.code.text.append(attributes.getValue(W, "instr").orEmpty())
+                    append(field.code, attributes.getValue(W, "instr").orEmpty(), true)
                     field.inResult = true
                 }
             }
@@ -543,22 +543,15 @@ class AttachmentInspector {
             if (instr == 0 && text == 0) return
             val top = fields.lastOrNull()
             regions.lastOrNull()?.let { if (it.outerCode || (instr > 0 && top == null)) throw unreadable() }
-            val parent = fields.getOrNull(fields.size - 2)
             when {
-                instr > 0 && top == null -> append(loose, ch, start, length, true)
-
-                top == null -> Unit
-
-                !top.inResult -> append(top.code, ch, start, length, !top.code.cut)
-
-                // 결과 글자는 바깥 코드가 될 때만 모은다. 바깥 코드가 비어 있으면 이 결과가 그 첫 낱말이다
-                text > 0 && top.feeds && parent != null -> append(top.result, ch, start, length, parent.code.blank())
+                top != null -> if (!top.inResult) append(top.code, CharBuffer.wrap(ch, start, length), instr > 0 && live)
+                instr > 0 -> append(loose, CharBuffer.wrap(ch, start, length), live)
             }
         }
 
         override fun endDocument() {
-            while (fields.isNotEmpty()) fields.removeLast().code.let { check(it.text, !it.cut) }
-            check(loose.text, !loose.cut)
+            while (fields.isNotEmpty()) check(fields.removeLast().code)
+            check(loose)
         }
 
         private fun fldChar(type: String?) {
@@ -566,7 +559,7 @@ class AttachmentInspector {
             if (loose.text.isNotEmpty()) {
                 // 구역을 버리면 이 경계가 사라져 구역 앞뒤의 instrText 가 하나로 이어진다
                 if (region != null) throw unreadable()
-                check(loose.text, !loose.cut)
+                check(loose)
                 loose = Buf()
             }
             when (type) {
@@ -584,53 +577,61 @@ class AttachmentInspector {
 
         private fun open(simple: Boolean = false): Field {
             if (fields.size >= MAX_NESTING) throw unreadable()
-            return Field(fields.lastOrNull()?.inResult == false, simple).also(fields::addLast)
+            fields.lastOrNull()?.takeIf { !it.inResult }?.let { unknown(it.code) }
+            return Field(simple).also(fields::addLast)
         }
 
-        private fun close() {
-            val done = fields.removeLast()
-            check(done.code.text, !done.code.cut)
-            val parent = fields.lastOrNull()
-            // 안쪽 필드의 결과는 바깥 필드의 코드가 된다 — Word 는 바깥 필드를 계산할 때 안쪽 결과를 그 자리에 넣는다
-            if (parent != null && !parent.inResult) {
-                parent.code.cut = parent.code.cut || done.result.cut
-                append(parent.code, done.result.text, 0, done.result.text.length, !parent.code.cut)
-            }
+        private fun close() = check(fields.removeLast().code)
+
+        /**
+         * 필드 코드 안에 값을 알 수 없는 것(안쪽 필드)이 온다 — 파일에 적힌 안쪽 결과는 올린 사람이 아무렇게나 적을 수 있고 Word 는 다시 계산한다.
+         * 그래서 결과를 보지 않고, 앞머리가 아직 위험한 필드 이름의 앞부분일 수 있으면(비었거나 `INCLUDE` 처럼) 거절한다 (보안 점검 F9, 2026-12-22)
+         */
+        private fun unknown(code: Buf) {
+            if (NAMES.any { it.startsWith(code.all) } || (code.live.isNotEmpty() && NAMES.any { it.startsWith(code.live) })) throw linked()
+            if (code.live.isEmpty()) code.orphan = true
         }
 
-        /** 상한까지만 모은다 — 넘으면 앞쪽을 보고(첫 낱말 포함) 끝 몇 글자만 남긴다 */
+        /** 상한까지만 모은다 — 넘으면 앞쪽을 보고 끝 몇 글자만 남긴다. 앞머리는 따로 모아 잘리지 않는다 */
         private fun append(
             to: Buf,
             more: CharSequence,
-            start: Int,
-            length: Int,
-            whole: Boolean,
+            live: Boolean,
         ) {
-            to.text.append(more, start, start + length)
+            head(to.all, more)
+            if (live) {
+                val empty = to.live.isEmpty()
+                head(to.live, more)
+                if (empty && to.orphan && to.live.isNotEmpty()) throw unreadable()
+            }
+            to.text.append(more)
             if (to.text.length <= MAX_CODE) return
-            check(to.text, whole)
-            val tail = to.text.takeLast(KEEP)
+            check(to)
+            val tail = to.text.takeLast(KEEP).toString()
             to.text.setLength(0)
             to.text.append(tail)
-            to.cut = true
         }
 
-        private fun append(
-            to: Buf,
-            ch: CharArray,
-            start: Int,
-            length: Int,
-            whole: Boolean,
-        ) = append(to, CharBuffer.wrap(ch), start, length, whole)
+        /** 공백 · 제어 · 서식 글자를 뺀 앞머리 — Word 는 조각 앞뒤의 공백을 버리거나 `w:tab` 을 공백으로 넣어, 낱말이 어디서 끊기는지 여기서는 알 수 없다 (보안 점검 F7) */
+        private fun head(
+            to: StringBuilder,
+            more: CharSequence,
+        ) {
+            var i = 0
+            while (to.length < HEAD && i < more.length) {
+                val c = more[i++]
+                if (!c.isWhitespace() && !c.isISOControl() && c.category != CharCategory.FORMAT) to.append(c.uppercaseChar())
+            }
+        }
 
         private fun unreadable() = ApiException.invalid("문서를 읽을 수 없습니다.")
 
-        private fun check(
-            text: CharSequence,
-            whole: Boolean,
-        ) {
-            if (DDE.containsMatchIn(text)) throw ApiException.invalid("다른 프로그램을 실행하는 필드(DDE)가 있는 문서는 올릴 수 없습니다.")
-            if (whole && LINKED.containsMatchIn(text)) throw ApiException.invalid("다른 파일 · 주소의 내용을 불러오는 필드가 있는 문서는 올릴 수 없습니다.")
+        private fun linked() = ApiException.invalid("다른 파일 · 주소의 내용을 불러오는 필드가 있는 문서는 올릴 수 없습니다.")
+
+        private fun check(code: Buf) {
+            val heads = listOf(code.all, code.live)
+            if (heads.any { it.startsWith("DDE") } || DDE.containsMatchIn(code.text)) throw ApiException.invalid("다른 프로그램을 실행하는 필드(DDE)가 있는 문서는 올릴 수 없습니다.")
+            if (heads.any { h -> NAMES.any(h::startsWith) }) throw linked()
         }
 
         private companion object {
@@ -640,8 +641,14 @@ class AttachmentInspector {
             const val W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             val FIELD_PARTS = setOf("fldChar", "instrText", "delInstrText", "fldSimple")
 
-            /** 열 때 다른 파일 · 주소를 읽어 오는 필드 — 필드 종류는 코드의 첫 낱말이다 */
-            val LINKED = Regex("(?i)^\\s*(INCLUDEPICTURE|INCLUDETEXT|INCLUDE|IMPORT|LINK|DATABASE|RD)(\\s|\"|\$)")
+            /** 열 때 다른 파일 · 주소를 읽어 오거나 프로그램을 부르는 필드. 이 이름으로 시작하는 다른 Word 필드는 없다 */
+            val NAMES = listOf("INCLUDE", "IMPORT", "LINK", "DATABASE", "RD", "DDE") + listOf("INCLUDEPICTURE", "INCLUDETEXT", "DDEAUTO")
+
+            /** 가장 긴 이름(INCLUDEPICTURE)의 글자 수 */
+            const val HEAD = 14
+
+            /** 편지 병합이 바깥 자료에 연결하는 자리 — 관계 파일 없이 주소를 바로 적을 수 있다 (보안 점검 F21) */
+            val MAIL_MERGE = setOf("connectString", "query", "odso", "dataSource", "headerSource")
             val DDE = Regex("(?i)(^|[^\\p{L}\\p{N}_])DDE(AUTO)?(\$|[^\\p{L}\\p{N}_])")
         }
     }
@@ -653,6 +660,7 @@ class AttachmentInspector {
         factory.isNamespaceAware = true
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        factory.setAttribute(MAX_DEPTH_KEY, MAX_DEPTH)
         factory.isXIncludeAware = false
         factory.isExpandEntityReferences = false
         return try {
@@ -676,6 +684,9 @@ class AttachmentInspector {
     )
 
     private companion object {
+        /** XML 요소를 겹치는 깊이의 상한 — 해석기가 깊이마다 메모리를 잡는다. JDK 기본값에 기대지 않는다 (보안 점검 F8, 2026-12-22) */
+        const val MAX_DEPTH_KEY = "jdk.xml.maxElementDepth"
+        const val MAX_DEPTH = "1000"
         const val JPEG = "image/jpeg"
         const val PNG = "image/png"
         const val PDF = "application/pdf"

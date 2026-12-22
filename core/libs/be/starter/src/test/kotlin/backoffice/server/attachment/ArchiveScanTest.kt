@@ -102,4 +102,120 @@ class ArchiveScanTest {
         assertDoesNotThrow { ArchiveScan.zip(zipWithExtra(0x756e, ByteArray(4) + le(0x81A4) + ByteArray(8))) }
         assertDoesNotThrow { ArchiveScan.zip(zipWithExtra(0x000d, ByteArray(12))) }
     }
+
+    private fun le4(v: Int) = le(v) + le(v ushr 16)
+
+    private fun zip(
+        name: String,
+        body: ByteArray,
+    ) = ByteArrayOutputStream()
+        .also { o ->
+            ZipOutputStream(o).use {
+                it.putNextEntry(ZipEntry(name))
+                it.write(body)
+                it.closeEntry()
+            }
+        }.toByteArray()
+
+    private val unreadable = "압축 파일을 읽을 수 없습니다"
+
+    @Test
+    fun `zip 끝 기록을 설명 칸에 하나 더 숨기거나 ZIP64 위치 기록을 두면 거절한다`() {
+        val good = zip("a.txt", "x".toByteArray())
+        val end = good.size - 22
+
+        fun comment(c: ByteArray) = good.copyOf(good.size - 2) + le(c.size) + c
+        assertDoesNotThrow { ArchiveScan.zip(comment("PK 설명".toByteArray())) }
+        val fake = le4(0x06054b50) + ByteArray(18)
+        assertTrue(unreadable in rejected { ArchiveScan.zip(comment(fake + byteArrayOf(0))) })
+        // 마지막 항목의 설명 칸에 넣은 ZIP64 위치 기록 — 목록 크기 · 설명 길이를 맞춘다
+        val dir = (good[end + 16].toInt() and 0xFF) or ((good[end + 17].toInt() and 0xFF) shl 8)
+        val locator = le4(0x07064b50) + ByteArray(16)
+        val entry = good.copyOfRange(dir, end).also { le(20).copyInto(it, 32) }
+        val tail = good.copyOfRange(end, good.size).also { le4(end - dir + 20).copyInto(it, 12) }
+        assertTrue(unreadable in rejected { ArchiveScan.zip(good.copyOf(dir) + entry + locator + tail) })
+        assertDoesNotThrow { ArchiveScan.zip(good.copyOf(dir) + entry + ByteArray(20) + tail) }
+    }
+
+    @Test
+    fun `압축 자료가 일찍 끝나고 그 뒤에 항목을 숨긴 zip 은 거절한다`() {
+        val inner = zip("run.bat", "calc".toByteArray())
+        val good = zip("doc.txt", "hello".toByteArray())
+        // doc.txt 의 압축 자료 뒤에 자료 설명 기록과 다른 zip 의 항목을 끼우고, 목록의 크기를 그만큼 늘린다
+        val start = 30 + 7
+        val end = good.size - 22
+        val dir = good[end + 16].toInt() and 0xFF
+        val hidden = good.copyOfRange(dir - 16, dir) + inner
+        val body = good.copyOfRange(start, dir - 16)
+        val evil = good.copyOf(start) + body + hidden + good.copyOfRange(dir - 16, good.size)
+        val size = body.size + hidden.size
+        le4(size).copyInto(evil, start + size + 8)
+        le4(size).copyInto(evil, dir + hidden.size + 20)
+        le4(dir + hidden.size).copyInto(evil, evil.size - 6)
+        val seen = mutableListOf<String>()
+        java.util.zip.ZipInputStream(evil.inputStream()).use { z ->
+            while (true) seen += (z.nextEntry ?: break).name
+        }
+        assertEquals(listOf("doc.txt", "run.bat"), seen, "앞에서부터 읽으면 숨긴 항목이 보여야 시험이 뜻이 있다")
+        assertEquals(listOf("doc.txt"), ZipLayout.entries(evil, 10)!!.map { it.name })
+        assertTrue(unreadable in rejected { ArchiveScan.zip(evil) })
+    }
+
+    @Test
+    fun `풀면 2GB 를 넘는 zip 은 거절한다`() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            z.putNextEntry(ZipEntry("a.log"))
+            val block = ByteArray(1024 * 1024)
+            repeat(2049) { z.write(block) }
+            z.closeEntry()
+        }
+        assertTrue("너무 커서" in rejected { ArchiveScan.zip(out.toByteArray()) })
+    }
+
+    private fun tar(vararg items: Pair<TarArchiveEntry, ByteArray>) =
+        ByteArrayOutputStream()
+            .also { o ->
+                TarArchiveOutputStream(o).use { t ->
+                    for ((e, b) in items) {
+                        e.size = b.size.toLong()
+                        t.putArchiveEntry(e)
+                        t.write(b)
+                        t.closeArchiveEntry()
+                    }
+                }
+            }.toByteArray()
+
+    @Test
+    fun `tar 머리글의 검사합이 틀리거나 종류를 모르면 거절한다`() {
+        val hidden = tar(TarArchiveEntry("setup.exe") to ByteArray(1))
+        val raw = tar(TarArchiveEntry("a.txt") to ByteArray(1), TarArchiveEntry("notes.txt") to hidden)
+        assertDoesNotThrow { ArchiveScan.tar(raw) }
+        raw[1024 + 148] = '7'.code.toByte()
+        assertTrue(unreadable in rejected { ArchiveScan.tar(raw) })
+        assertTrue(unreadable in rejected { ArchiveScan.tar(tar(TarArchiveEntry("a.txt", 'V'.code.toByte()) to ByteArray(0))) })
+        // 본문이 달린 링크
+        val link = TarArchiveEntry("l", '2'.code.toByte()).apply { linkName = "a.txt" }
+        assertTrue(unreadable in rejected { ArchiveScan.tar(tar(link to ByteArray(0)).also { sized(it, 512) }) })
+    }
+
+    /** 첫 머리글의 크기 칸을 바꾸고 검사합을 맞춘다 */
+    private fun sized(
+        raw: ByteArray,
+        size: Int,
+    ) {
+        "%011o".format(size).toByteArray().copyInto(raw, 124)
+        for (i in 148 until 156) raw[i] = ' '.code.toByte()
+        val sum = (0 until 512).sumOf { raw[it].toInt() and 0xFF }
+        ("%06o".format(sum) + "\u0000 ").toByteArray().copyInto(raw, 148)
+    }
+
+    @Test
+    fun `파일 시스템이 같은 이름으로 보는 링크를 다른 글자로 적어도 거절한다`() {
+        fun out(vararg links: Pair<String, String>) = TarLinks.escapes(links.map { TarLinks.Item(it.first, it.second, null) })
+        for ((made, used) in listOf("s\u00e9" to "se\u0301", "s" to "\u017f", "\u03c3" to "\u03c2", "\u00b5" to "\u03bc", "ab" to "a\u200db", "up" to "up.")) {
+            assertTrue(out("p/q/$made" to "../..", "x" to "p/q/$used/.."), "$made / $used")
+        }
+        assertTrue(!out("p/q/a" to "../..", "x" to "p/q/b/.."))
+    }
 }

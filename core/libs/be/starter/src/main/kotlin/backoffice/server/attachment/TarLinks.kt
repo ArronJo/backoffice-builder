@@ -1,12 +1,14 @@
 package backoffice.server.attachment
 
+import java.text.Normalizer
+
 /**
  * tar 링크 판정 (docs/21. 파일 저장.md §4-9-6) — 풀었을 때 맨 위 폴더 밖으로 나가는 링크를 찾는다. 이름 문자열만 다루고 파일을 만들지 않는다.
  *
  * - 심볼릭 링크의 대상은 링크가 있는 폴더 기준, 하드 링크의 대상은 맨 위 기준으로 따라간다. 지나는 길의 다른 심볼릭 링크도 따라간다(순서와 무관하게 압축 안 전부).
  * - 심볼릭 링크 아래에 놓이거나 심볼릭 링크와 이름이 같은 항목은 그것만으로 밖으로 나간 것으로 본다 — 푸는 프로그램이 링크를 따라 쓴다.
  * - `\` 는 구분자로 읽는 프로그램과 글자로 읽는 프로그램이 있어 두 가지로 다 보고, 하나라도 나가면 나간 것이다.
- * - 대소문자를 가리지 않는 파일 시스템을 생각해 이름은 소문자로 맞춰 비교한다.
+ * - 파일 시스템이 같은 이름으로 보는 것은 같게 비교한다([fold]) — 대소문자, 한 글자를 나눠 적은 것(`é` 와 `e`+`´`), 끝의 점 · 빈칸 (보안 점검 F14, 2026-12-22).
  * - 따라가는 일은 [MAX_HOPS] · [MAX_WORK] 로 묶고, 넘으면 나간 것으로 본다.
  */
 internal object TarLinks {
@@ -99,7 +101,15 @@ internal object TarLinks {
 
     private fun segments(name: String) = name.split('/').filter { it.isNotEmpty() && it != "." }
 
-    private fun key(p: List<String>) = p.joinToString("/").lowercase()
+    private fun key(p: List<String>) = p.joinToString("/", transform = ::fold)
+
+    /** 대문자까지 거치는 것은 소문자만으로 합쳐지지 않는 글자(`ſ`=`s` · `ς`=`σ`) 때문이다. 파일 시스템보다 넓게 합치는 쪽은 거절이 늘 뿐이다 */
+    private fun fold(s: String): String {
+        val plain = Normalizer.normalize(s, Normalizer.Form.NFD).replace(INVISIBLE, "").trimEnd('.', ' ')
+        return Normalizer.normalize(plain.lowercase().uppercase(), Normalizer.Form.NFD)
+    }
+
+    private val INVISIBLE = Regex("\\p{Cf}")
 
     private val DRIVE = Regex("^[A-Za-z]:")
 }

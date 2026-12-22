@@ -117,4 +117,32 @@ class PdfScanTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         assertTrue(ms < 10_000, "${ms}ms")
     }
+
+    private fun xref(
+        dict: String,
+        head: String = "9 0 obj",
+    ) = "%PDF-1.5\n$head\n<< $dict /Length 3 >>\nstream\nabc\nendstream\nendobj\n".toByteArray()
+
+    @Test
+    fun `개체 표 스트림은 zlib 하나 · 항목 수 상한 안이어야 한다`() {
+        val table = "/Type /XRef /W [1 4 1]"
+        for (bad in listOf(
+            "$table /Size 9 /Filter /LZWDecode",
+            "$table /Size 9 /Filter [/ASCIIHexDecode /FlateDecode]",
+            "/W [1 4 1] /Size 9 /Filter /RunLengthDecode",
+            "$table /Size 9 /Filter 7 0 R",
+            "$table /Size 100000000 /Filter /FlateDecode",
+            "$table /Size 100000000",
+            "$table /Size 5 /Index [0 5 9 100000000]",
+            "$table /Si#7ae 100000000",
+            "$table /Size 8 0 R /Index 7 0 R",
+        )) {
+            assertThrows<ApiException>(bad) { PdfScan.check(xref(bad)) }
+        }
+        assertDoesNotThrow { PdfScan.check(xref("$table /Size 90 /Index [0 5 9 1] /Filter /FlateDecode /DecodeParms << /Columns 6 /Predictor 12 >>")) }
+        // 글꼴 사전의 글자 폭도 이름이 W 다
+        assertDoesNotThrow { PdfScan.check("%PDF-1.5\n5 0 obj\n<< /Type /Font /W [1 [500]] >>\nendobj\n".toByteArray()) }
+        val many = (1..3).joinToString("\n") { "$it 0 obj\n<< $table /Size 400000 >>\nstream\nendstream\nendobj" }
+        assertThrows<ApiException> { PdfScan.check("%PDF-1.5\n$many".toByteArray()) }
+    }
 }
