@@ -388,7 +388,20 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
       // 펼친 채로 둔다
     }
   }, []);
-  const toggleNav = () =>
+  // 좁은 창에서는 접힌 채로 시작하고, 화면을 옮기면 다시 접는다 — 넓은 창에서 고른 값은 건드리지 않는다 (docs/16. 화면.md §1-14-1)
+  const [narrow, setNarrow] = useState(false);
+  const [narrowOpen, setNarrowOpen] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia('(max-width: 899px)');
+    const apply = () => setNarrow(q.matches);
+    apply();
+    q.addEventListener('change', apply);
+    return () => q.removeEventListener('change', apply);
+  }, []);
+  useEffect(() => setNarrowOpen(false), [pathname, narrow]);
+  const folded = narrow ? !narrowOpen : navFolded;
+  const toggleNav = () => {
+    if (narrow) return setNarrowOpen((v) => !v);
     setNavFolded((v) => {
       try {
         localStorage.setItem(NAV_FOLDED_KEY, v ? '0' : '1');
@@ -397,6 +410,7 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
       }
       return !v;
     });
+  };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [editAvatar, setEditAvatar] = useState(false);
@@ -497,19 +511,16 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
       <li key={i.href}>
         <NextLink
           href={i.href}
-          className={cx(SIDE_LINK, navFolded ? 'justify-center px-0' : 'px-3')}
+          className={cx(SIDE_LINK, folded ? 'justify-center px-0' : 'px-3')}
           aria-current={(i.current ?? isActive(i.href)) ? 'page' : undefined}
-          aria-label={navFolded ? i.label : undefined}
-          title={navFolded ? i.label : undefined}
+          aria-label={folded ? i.label : undefined}
+          title={folded ? i.label : undefined}
         >
           <span className="inline-flex shrink-0" aria-hidden="true">
             {i.icon}
           </span>
-          {!navFolded && <span className="min-w-0 flex-1 truncate">{i.label}</span>}
-          <span
-            aria-hidden="true"
-            className={cx('hidden size-1.5 shrink-0 rounded-full bg-marker group-aria-[current=page]/nav:block', navFolded && 'absolute top-1.5 right-1.5')}
-          />
+          {!folded && <span className="min-w-0 flex-1 truncate">{i.label}</span>}
+          <span aria-hidden="true" className={cx('hidden size-1.5 shrink-0 rounded-full bg-marker group-aria-[current=page]/nav:block', folded && 'absolute top-1.5 right-1.5')} />
         </NextLink>
       </li>
     ));
@@ -692,19 +703,19 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
             <nav
               className={cx(
                 'sticky top-14 h-[calc(100dvh-3.5rem)] shrink-0 self-start overflow-y-auto border-r border-rule bg-paper py-5 transition-[width] motion-reduce:transition-none',
-                navFolded ? 'w-16 px-2' : 'w-58 px-3',
+                folded ? 'w-16 px-2' : 'w-58 px-3',
               )}
               aria-label="시스템 메뉴"
             >
-              <div className={cx('mb-4 flex items-center gap-1', navFolded ? 'justify-center' : 'justify-between pl-3')}>
-                {!navFolded && <p className="text-micro font-medium text-graphite">시스템 설정</p>}
-                <IconButton size="sm" label={navFolded ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!navFolded} onClick={toggleNav}>
-                  {navFolded ? <PanelLeftExpand20Regular aria-hidden="true" /> : <PanelLeftContract20Regular aria-hidden="true" />}
+              <div className={cx('mb-4 flex items-center gap-1', folded ? 'justify-center' : 'justify-between pl-3')}>
+                {!folded && <p className="text-micro font-medium text-graphite">시스템 설정</p>}
+                <IconButton size="sm" label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!folded} onClick={toggleNav}>
+                  {folded ? <PanelLeftExpand20Regular aria-hidden="true" /> : <PanelLeftContract20Regular aria-hidden="true" />}
                 </IconButton>
               </div>
               {systemGroups.map(([category, items]) => (
                 <div key={category} className="mb-8 last:mb-0">
-                  {!navFolded && <p className="mb-1 pl-3 text-micro font-semibold text-graphite">{category}</p>}
+                  {!folded && <p className="mb-1 pl-3 text-micro font-semibold text-graphite">{category}</p>}
                   <ul className="flex flex-col gap-0.5" aria-label={category}>
                     {renderLinks(items)}
                   </ul>
@@ -716,18 +727,18 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
             <nav
               className={cx(
                 'sticky top-14 h-[calc(100dvh-3.5rem)] shrink-0 self-start overflow-y-auto border-r border-rule bg-paper py-5 transition-[width] motion-reduce:transition-none',
-                navFolded ? 'w-16 px-2' : 'w-58 px-3',
+                folded ? 'w-16 px-2' : 'w-58 px-3',
               )}
               aria-label="업무 메뉴"
             >
-              <div className={cx('mb-2 flex items-center gap-1', navFolded ? 'justify-center' : 'justify-between pl-3')}>
-                {!navFolded && (
+              <div className={cx('mb-2 flex items-center gap-1', folded ? 'justify-center' : 'justify-between pl-3')}>
+                {!folded && (
                   <p className="text-micro font-medium text-graphite" id="nav-work">
                     업무
                   </p>
                 )}
-                <IconButton size="sm" label={navFolded ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!navFolded} onClick={toggleNav}>
-                  {navFolded ? <PanelLeftExpand20Regular aria-hidden="true" /> : <PanelLeftContract20Regular aria-hidden="true" />}
+                <IconButton size="sm" label={folded ? '메뉴 펼치기' : '메뉴 접기'} aria-expanded={!folded} onClick={toggleNav}>
+                  {folded ? <PanelLeftExpand20Regular aria-hidden="true" /> : <PanelLeftContract20Regular aria-hidden="true" />}
                 </IconButton>
               </div>
               <ul className="flex flex-col gap-0.5" aria-label="업무">

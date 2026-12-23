@@ -68,7 +68,7 @@ internal object ZipLayout {
                     linkExtra(raw, local.toInt() + LOCAL_FIXED + nameLength, u16(raw, local.toInt() + LOCAL_EXTRA_LENGTH))
             val descriptor = u16(raw, local.toInt() + LOCAL_FLAGS) and FLAG_DESCRIPTOR != 0
             out += Entry(name, u16(raw, at + DIR_METHOD), size.toInt(), dataStart.toInt(), link, descriptor)
-            next = dataEnd + descriptorLength(raw, local.toInt(), dataEnd.toInt(), dirStart.toInt())
+            next = dataEnd + descriptorLength(raw, local.toInt(), dataEnd.toInt(), dirStart.toInt(), size, u32(raw, at + DIR_SIZE))
             at += DIR_FIXED + nameLength + u16(raw, at + DIR_EXTRA_LENGTH) + u16(raw, at + DIR_COMMENT_LENGTH)
         }
         require(at == end && next == dirStart)
@@ -222,16 +222,26 @@ internal object ZipLayout {
         return dataStart
     }
 
-    /** 자료 설명 기록의 길이 — 표시(4바이트)가 있는 판 16, 없는 판 12, 쓰지 않는 항목은 0 */
+    /**
+     * 자료 설명 기록의 길이 — 표시(4바이트)가 있는 판 16, 없는 판 12, 쓰지 않는 항목은 0.
+     * 흘려 쓰는 프로그램(Apache POI 의 큰 엑셀 내보내기)은 크기를 8바이트씩 적어 24 — 두 크기가 목록과 같을 때만 그 판으로 본다
+     */
     private fun descriptorLength(
         raw: ByteArray,
         local: Int,
         dataEnd: Int,
         dirStart: Int,
+        packed: Long,
+        unpacked: Long,
     ): Int =
         when {
             u16(raw, local + LOCAL_FLAGS) and FLAG_DESCRIPTOR == 0 -> 0
+
+            dataEnd + DESCRIPTOR_WIDE <= dirStart && u32(raw, dataEnd) == DESCRIPTOR_SIGNATURE &&
+                u64Is(raw, dataEnd + DESCRIPTOR_SIZES, packed) && u64Is(raw, dataEnd + DESCRIPTOR_SIZES + Long.SIZE_BYTES, unpacked) -> DESCRIPTOR_WIDE
+
             dataEnd + DESCRIPTOR_SIGNED <= dirStart && u32(raw, dataEnd) == DESCRIPTOR_SIGNATURE -> DESCRIPTOR_SIGNED
+
             else -> DESCRIPTOR_PLAIN
         }
 
@@ -251,6 +261,12 @@ internal object ZipLayout {
         raw: ByteArray,
         at: Int,
     ): Long = u16(raw, at).toLong() or (u16(raw, at + 2).toLong() shl 16)
+
+    private fun u64Is(
+        raw: ByteArray,
+        at: Int,
+        value: Long,
+    ) = u32(raw, at) == value && u32(raw, at + Int.SIZE_BYTES) == 0L
 
     private const val BYTE = 0xFF
     private const val U16_MAX = 0xFFFF
@@ -286,6 +302,7 @@ internal object ZipLayout {
     private const val DIR_FLAGS = 8
     private const val DIR_METHOD = 10
     private const val DIR_COMPRESSED = 20
+    private const val DIR_SIZE = 24
     private const val DIR_NAME_LENGTH = 28
     private const val DIR_EXTRA_LENGTH = 30
     private const val DIR_COMMENT_LENGTH = 32
@@ -305,4 +322,6 @@ internal object ZipLayout {
     private const val DESCRIPTOR_SIGNATURE = 0x08074b50L
     private const val DESCRIPTOR_SIGNED = 16
     private const val DESCRIPTOR_PLAIN = 12
+    private const val DESCRIPTOR_WIDE = 24
+    private const val DESCRIPTOR_SIZES = 8
 }

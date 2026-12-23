@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -52,5 +54,21 @@ class ZipLayoutTest {
         // 압축 자료를 건드리면 읽다가 거절한다
         val broken = zip("a.xml" to "y".repeat(5000)).also { it[40] = (it[40].toInt() xor 0x55).toByte() }
         assertThrows(IOException::class.java) { contents(broken) }
+    }
+
+    @Test
+    fun `크기를 8바이트씩 적은 자료 설명 기록도 읽고, 크기가 목록과 다르면 거절한다`() {
+        // Apache POI 가 흘려 쓴 엑셀 — 자료 설명 기록 16바이트(표시 · CRC · 크기 둘)를 24바이트로 늘린 모양
+        val raw = zip("a.xml" to "x".repeat(5000))
+        val end = raw.size - 22
+        val dir = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getInt(end + 16)
+        val sizes = ByteBuffer.wrap(raw, dir - 8, 8).order(ByteOrder.LITTLE_ENDIAN)
+        val wide = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(2) { wide.putLong(sizes.getInt().toLong()) }
+        val poi = raw.copyOf(dir - 8) + wide.array() + raw.copyOfRange(dir, raw.size)
+        ByteBuffer.wrap(poi).order(ByteOrder.LITTLE_ENDIAN).putInt(end + 8 + 16, dir + 8)
+        assertEquals(mapOf("a.xml" to "x".repeat(5000)), contents(poi))
+        poi[dir + 7] = 1
+        assertThrows(IOException::class.java) { ZipLayout.entries(poi, 100) }
     }
 }
