@@ -22,7 +22,7 @@ internal object OfficeLinks {
     /** 관계 파일(소문자 경로)을 쓰는 부품의 경로 — `word/_rels/document.xml.rels` → `word/document.xml` */
     fun partOf(rels: String) = rels.substringBeforeLast("_rels/") + rels.substringAfterLast("/").removeSuffix(".rels")
 
-    /** 링크 관계의 번호([ids])를 클릭하는 자리(`hyperlink` · `hlinkClick` 의 `r:id`) 밖에서 부르면 거절한다. 마우스를 올리면 열리는 링크도 거절한다 */
+    /** 링크 관계의 번호([ids])를 클릭하는 자리(`hyperlink` · `hlinkClick` · 그림 출처 `picAttrSrcUrl` 의 `r:id`) 밖에서 부르면 거절한다. 마우스를 올리면 열리는 링크도 거절한다 */
     class Scan(
         private val ids: Set<String>,
     ) : DefaultHandler() {
@@ -42,5 +42,6 @@ internal object OfficeLinks {
 
     fun external() = ApiException.invalid("외부 주소로 연결되는 문서는 올릴 수 없습니다. 본문의 웹 · 메일 링크는 받습니다.")
 
-    private val CLICKS = setOf("hyperlink", "hlinkClick")
+    /** `picAttrSrcUrl` 은 온라인 그림의 출처 표시다 — 그림을 불러오는 자리가 아니다 */
+    private val CLICKS = setOf("hyperlink", "hlinkClick", "picAttrSrcUrl")
 }

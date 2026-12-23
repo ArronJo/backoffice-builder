@@ -45,7 +45,13 @@ class OfficeLinksTest {
 
     @Test
     fun `클릭하는 웹 · 메일 링크는 받는다`() {
-        for (raw in listOf(docx(link), docx("""<a:hlinkClick r:id="rId7"/>"""), docx(link, "mailto:a@example.invalid"), docx(link, "HTTP://example.invalid"))) {
+        for (raw in listOf(
+            docx(link),
+            docx("""<a:hlinkClick r:id="rId7"/>"""),
+            docx("""<a:picAttrSrcUrl r:id="rId7"/>"""),
+            docx(link, "mailto:a@example.invalid"),
+            docx(link, "HTTP://example.invalid"),
+        )) {
             assertEquals(raw, inspect(raw).bytes)
         }
     }
