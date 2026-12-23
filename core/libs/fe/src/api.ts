@@ -149,8 +149,16 @@ async function checked(path: string, res: Response): Promise<Response> {
   return res;
 }
 
+/** 같은 API 로 파일을 이어 올리는 간격 — 서버는 1초에 10번이면 연타로 보고 IP 를 막는다 (docs/01. 접근 통제.md §2-3-1) */
+const UPLOAD_GAP_MS = 150;
+const nextUpload = new Map<string, number>();
+
 /** 파일을 올린다 — multipart 경계값은 브라우저가 정하므로 Content-Type 을 적지 않는다 (docs/21. 파일 저장.md) */
 export async function postForm<T>(path: string, form: FormData): Promise<T> {
+  const now = Date.now();
+  const at = Math.max(now, nextUpload.get(path) ?? 0);
+  nextUpload.set(path, at + UPLOAD_GAP_MS);
+  if (at > now) await new Promise((r) => setTimeout(r, at - now));
   const res = await checked(path, await fetch(path, { method: 'POST', credentials: 'same-origin', cache: 'no-store', body: form }));
   return (await res.json()) as T;
 }

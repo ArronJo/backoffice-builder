@@ -196,6 +196,14 @@ export function CrudScreen({ spec }: { spec: ScreenSpec }) {
     },
     [spec.id],
   );
+  // 다시 그릴 때마다 새로 만들면 수정 팝업의 첨부 패널이 목록을 계속 다시 부르고, 그 요청이 세션을 끝없이 늘린다
+  const formFail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.code === 'APPROVAL_REQUIRED') setForm(null);
+      fail(e);
+    },
+    [fail],
+  );
 
   const searchBody = useCallback(
     (v: Values) => {
@@ -550,10 +558,7 @@ export function CrudScreen({ spec }: { spec: ScreenSpec }) {
             setNotice({ intent: 'success', text });
             void load(page, size, applied);
           }}
-          onError={(e) => {
-            if (e instanceof ApiError && e.code === 'APPROVAL_REQUIRED') setForm(null);
-            fail(e);
-          }}
+          onError={formFail}
         />
       )}
 
@@ -826,6 +831,7 @@ export function AttachmentPanel({ base, number, canEdit, onError }: { base: stri
       )}
       {fetching && (
         <DownloadDialog
+          text="이 파일을 내려받습니다. 사유가 감사 로그에 남습니다."
           onClose={() => setFetching(null)}
           onDownload={async (reason, onProgress) => {
             const { blob } = await postFile(`${base}/attachment/download`, { number, id: fetching.id, reason }, onProgress);
@@ -1134,8 +1140,7 @@ export function DownloadDialog({
   // 다 받아도 팝업을 닫지 않는다 — 끝났다는 것을 보고 직접 닫는다 (사용자 결정, 2026-11-30)
   const [done, setDone] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (!reason.trim()) {
       setNotice({ intent: 'error', text: '다운로드 사유를 입력하세요.' });
       return;
@@ -1157,14 +1162,15 @@ export function DownloadDialog({
 
   return (
     <Modal open title="다운로드" onClose={onClose}>
-      <form className="flex flex-col gap-4" onSubmit={(e) => void submit(e)} noValidate>
+      {/* form 을 쓰지 않는다 — 수정 팝업의 양식 안에서도 열리고, 양식이 겹치면 브라우저가 화면을 새로 연다 */}
+      <div className="flex flex-col gap-4">
         <p className="text-body-sm text-ink">{text ?? '지금 찾은 조건으로 내려받습니다. 개인정보는 가린 값으로 들어갑니다. 사유와 항목별 건수가 기록에 남습니다.'}</p>
         <Notice value={notice} />
         <Textarea label="다운로드 사유" required rows={3} value={reason} onChange={(e) => setReason(e.currentTarget.value)} disabled={busy || done} data-autofocus="" />
         {progress && <DownloadProgress p={progress} done={done} />}
         <div className="mt-2 flex flex-wrap justify-end gap-2">
           {!done && (
-            <Button type="submit" variant="primary" disabled={busy} loading={busy}>
+            <Button variant="primary" onClick={() => void submit()} disabled={busy} loading={busy}>
               {busy ? '받는 중' : '내려받기'}
             </Button>
           )}
@@ -1172,7 +1178,7 @@ export function DownloadDialog({
             {done ? '닫기' : '취소'}
           </Button>
         </div>
-      </form>
+      </div>
     </Modal>
   );
 }
