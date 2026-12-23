@@ -232,6 +232,26 @@ class UploadTypeTest {
         assertTrue("압축 파일을 읽을 수 없습니다" in rejected("a.zip", z))
     }
 
+    private fun docx(prolog: String): ByteArray {
+        val w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        val main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+        val types = "http://schemas.openxmlformats.org/package/2006/content-types"
+        return zip(
+            "[Content_Types].xml" to
+                """<?xml version="1.0"?><Types xmlns="$types"><Override PartName="/word/document.xml" ContentType="$main"/></Types>""",
+            "word/document.xml" to """<?xml version="1.0"?>$prolog<w:document xmlns:w="$w"><w:body><w:p><w:r><w:t>안녕</w:t></w:r></w:p></w:body></w:document>""",
+        )
+    }
+
+    @Test
+    fun `docx 부품에 DOCTYPE 이 있으면 엔티티를 펼치기 전에 거절한다`() {
+        assertEquals(UploadType.DOCX.mime, ok("a.docx", docx("")).mime)
+        // 안쪽 엔티티만 쓴다(바깥 파일 · 주소 없음) — 겹친 엔티티를 펼쳐 CPU 를 쓰는 문서의 작은 꼴
+        val nested = """<!DOCTYPE w:document [<!ENTITY a "x"><!ENTITY b "&a;&a;&a;&a;"><!ENTITY c "&b;&b;&b;&b;">]>"""
+        assertTrue("문서를 읽을 수 없습니다" in rejected("b.docx", docx(nested)))
+        assertTrue("문서를 읽을 수 없습니다" in rejected("c.docx", docx("<!DOCTYPE w:document>")))
+    }
+
     @Test
     fun `목록의 확장자는 겹치지 않고 실행 파일은 목록에 없다`() {
         val exts = UploadType.entries.flatMap { it.exts }

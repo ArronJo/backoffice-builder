@@ -5,6 +5,7 @@ import org.apache.tika.Tika
 import org.springframework.stereotype.Component
 import org.w3c.dom.Document
 import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -19,6 +20,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream
 import javax.imageio.stream.MemoryCacheImageOutputStream
 import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.parsers.SAXParserFactory
 
 /**
  * 업로드 파일의 내용 검사 (docs/21. 파일 저장.md §4 · §5). 확장자와 브라우저가 보낸 형식은 믿지 않고 내용으로 판별한다.
@@ -50,7 +52,10 @@ class AttachmentInspector {
         val ext = name.substringAfterLast('.', "").lowercase()
         if (ext == "eml" && UploadType.ZIP in allowed) throw ApiException.invalid("메일 파일(.eml)은 zip 으로 압축해 올리세요.")
         val type = UploadType.ofExt(ext)?.takeIf { it in allowed } ?: throw notAllowed(allowed)
-        if ((type.group == UploadType.Group.OFFICE || type.group == UploadType.Group.TEXT) && SealedDocument.isDrm(raw)) return Checked(raw, type.mime)
+        if ((type.group == UploadType.Group.OFFICE || type.group == UploadType.Group.TEXT) && SealedDocument.isDrm(raw)) {
+            if (type == UploadType.CSV) CsvScan.check(SealedDocument.plainText(raw))
+            return Checked(raw, type.mime)
+        }
         val detected = tika.detect(raw).substringBefore(';').trim()
         return when (type) {
             UploadType.JPEG -> image(raw, detected, JPEG, "jpeg")
@@ -85,13 +90,9 @@ class AttachmentInspector {
         type: UploadType,
     ): Checked {
         val utf16 = raw.size >= 2 && ((raw[0] == UTF16_FE && raw[1] == UTF16_FF) || (raw[0] == UTF16_FF && raw[1] == UTF16_FE))
-        val plain =
-            if (utf16) {
-                runCatching { Charsets.UTF_16.newDecoder().decode(ByteBuffer.wrap(raw)) }.getOrNull()?.none { it == '\u0000' } == true
-            } else {
-                raw.none { it == ZERO }
-            }
-        if (!detected.startsWith("text/") || !plain) throw ApiException.invalid("글자 파일이 아닙니다.")
+        val plain = if (utf16) runCatching { Charsets.UTF_16.newDecoder().decode(ByteBuffer.wrap(raw)) }.getOrNull()?.toString()?.toByteArray() else raw
+        if (!detected.startsWith("text/") || plain == null || plain.any { it == ZERO }) throw ApiException.invalid("글자 파일이 아닙니다.")
+        if (type == UploadType.CSV) CsvScan.check(plain)
         return Checked(raw, type.mime)
     }
 
@@ -291,7 +292,7 @@ class AttachmentInspector {
         if (SealedDocument.isEncryptedOffice(raw)) return Checked(raw, OFFICE.getValue(ext).mime)
         if (detected !in ZIP_LIKE && detected != OFFICE.getValue(ext).mime) throw mismatch()
         try {
-            scanOffice(SealedDocument.withoutMark(raw), OFFICE.getValue(ext))
+            scanOffice(SealedDocument.withoutMark(raw), OFFICE.getValue(ext), Budget())
         } catch (_: IOException) {
             throw ApiException.invalid("문서를 읽을 수 없습니다.")
         }
@@ -305,35 +306,70 @@ class AttachmentInspector {
     private fun scanOffice(
         raw: ByteArray,
         mainType: OfficeType,
+        budget: Budget,
     ) {
         val entries = ZipLayout.entries(raw, AttachmentLimits.MAX_OFFICE_ENTRIES) ?: throw tooComplex()
         var mainFound = false
-        var total = 0L
+        val relations = OfficeRelations()
         val buffer = ByteArray(BUFFER_BYTES)
         for (entry in entries) {
             val path = entry.name.lowercase()
-            if (path.endsWith("vbaproject.bin")) throw macro()
-            val keep = path == CONTENT_TYPES
+            if (path.endsWith(MACRO_PART)) throw macro()
+            val keep = path == CONTENT_TYPES || path.endsWith(".rels")
             val xml = ByteArrayOutputStream()
+            val head = ByteArray(SNIFF_BYTES)
             var size = 0L
             ZipLayout.read(raw, entry, buffer) { n ->
+                if (size < SNIFF_BYTES) System.arraycopy(buffer, 0, head, size.toInt(), minOf(n, SNIFF_BYTES - size.toInt()))
                 size += n
-                total += n
-                if (total > AttachmentLimits.MAX_OFFICE_BYTES) throw tooComplex()
+                budget.used += n
+                if (budget.used > AttachmentLimits.MAX_OFFICE_BYTES) throw tooComplex()
                 if (keep) {
                     if (size > MAX_XML_BYTES) throw tooComplex()
                     xml.write(buffer, 0, n)
                 }
             }
             if (size > RATIO_FLOOR_BYTES && entry.compressedSize > 0 && size / entry.compressedSize > AttachmentLimits.MAX_OFFICE_RATIO) throw tooComplex()
-            if (keep) mainFound = hasMainType(parse(xml.toByteArray()), mainType)
+            if (path == CONTENT_TYPES) mainFound = hasMainType(parse(xml.toByteArray()), mainType)
+            if (path.endsWith(".rels")) relations.read(parse(xml.toByteArray()), path)
+            if (mainType.fields && looksXml(head, minOf(size, SNIFF_BYTES.toLong()).toInt())) scan(raw, entry, OfficeFields())
         }
         if (!mainFound) throw mismatch()
+        for (entry in entries) {
+            val path = entry.name.lowercase()
+            if (path in relations.links) scan(raw, entry, OfficeRelations.DdeScan())
+            if (path in relations.objects || "/embeddings/" in "/$path") checkObject(raw, entry, path, budget)
+        }
+    }
+
+    /** 문서에 넣은 개체 — 오피스 문서면 바깥 문서와 같은 검사를 하고(크기 상한은 함께 쓴다), 다른 형식이면 매크로만 본다 (§4-6-7) */
+    private fun checkObject(
+        raw: ByteArray,
+        entry: ZipLayout.Entry,
+        path: String,
+        budget: Budget,
+    ) {
+        // 메모리에 올리는 양은 파일 하나의 상한까지
+        val data = ZipLayout.open(raw, entry).use { it.readNBytes(AttachmentLimits.MAX_FILE_BYTES.toInt() + 1) }
+        if (data.size > AttachmentLimits.MAX_FILE_BYTES) throw tooComplex()
+        if (SealedDocument.isDrm(data) || SealedDocument.isEncryptedOffice(data)) return
+        val type = OFFICE[path.substringAfterLast('.')]
+        val ole = OleFile.of(data)
+        if (type != null) {
+            if (++budget.depth > MAX_OBJECT_DEPTH) throw tooComplex()
+            scanOffice(SealedDocument.withoutMark(data), type, budget)
+            budget.depth--
+        } else if (ole != null) {
+            if (SealedDocument.MACROS.any { it in ole.names }) throw macro()
+        } else if (data.size > 1 && data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte()) {
+            val inner = ZipLayout.entries(data, AttachmentLimits.MAX_OFFICE_ENTRIES) ?: throw tooComplex()
+            if (inner.any { it.name.lowercase().endsWith(MACRO_PART) }) throw macro()
+        }
     }
 
     /**
      * `[Content_Types].xml` — 부품의 역할은 파일 이름이 아니라 여기의 형식이 정한다(이름은 마음대로 지을 수 있다).
-     * ① 매크로 형식이 하나도 없다 ② 본문 형식(`…main+xml`)은 확장자의 형식 하나뿐이고, 본문 자리의 부품에 붙어 있다
+     * ① 매크로 · ActiveX · 품은 다른 형식(RTF · HTML · 메일)이 하나도 없다 ② 본문 형식(`…main+xml`)은 확장자의 형식 하나뿐이고, 본문 자리의 부품에 붙어 있다
      */
     private fun hasMainType(
         doc: Document,
@@ -351,6 +387,8 @@ class AttachmentInspector {
                         ?.trim()
                         ?.lowercase() ?: continue
                 if (MACRO_TYPES.any { it in type }) throw macro()
+                if ("activex" in type) throw OfficeRelations.activeX()
+                if (FOREIGN_TYPES.any { type.startsWith(it) }) throw OfficeRelations.foreign()
                 if (!type.endsWith("main+xml")) continue
                 val part = attrs.getNamedItem("PartName")?.nodeValue?.trim()
                 if (tag != "Override" || type != main.main.lowercase() || !part.equals(main.part, ignoreCase = true)) throw mismatch()
@@ -358,6 +396,46 @@ class AttachmentInspector {
             }
         }
         return found
+    }
+
+    /**
+     * XML 로 보이는가 — 부품의 역할은 이름이 아니라 내용 · 형식이 정하므로(머리글 · 바닥글 · 각주도 본문과 같은 XML) 이름으로 고르지 않는다.
+     * BOM · 앞 공백 뒤에 `<` 와 이름 첫 글자(? ! 포함)가 오거나, BOM 없는 UTF-16 꼴이다.
+     * `<` 뒤 바이트가 0xC0 이상이면 UTF-8 여러 바이트 글자의 첫 바이트다 — `×`(0xD7) · `÷`(0xF7) 처럼 Latin-1 로 글자가 아닌 값도 받는다
+     */
+    private fun looksXml(
+        head: ByteArray,
+        length: Int,
+    ): Boolean {
+        fun b(i: Int) = if (i < length) head[i].toInt() and BYTE else -1
+        if ((b(0) == 0xFF && b(1) == 0xFE) || (b(0) == 0xFE && b(1) == 0xFF)) return true
+        if ((b(0) == '<'.code && b(1) == 0) || (b(0) == 0 && b(1) == '<'.code)) return true
+        var at = if (b(0) == 0xEF && b(1) == 0xBB && b(2) == 0xBF) 3 else 0
+        while (at < length && b(at).toChar().isWhitespace()) at++
+        if (at >= length) return length == SNIFF_BYTES
+        val next = b(at + 1)
+        return b(at) == '<'.code && (next == -1 || next >= UTF8_LEAD || next.toChar().isLetter() || next.toChar() in "?!_:")
+    }
+
+    /** 부품 하나를 흐름으로 읽으며 [handler] 로 검사한다 — 큰 본문도 메모리에 펼치지 않는다 */
+    private fun scan(
+        raw: ByteArray,
+        entry: ZipLayout.Entry,
+        handler: DefaultHandler,
+    ) {
+        val factory = SAXParserFactory.newInstance()
+        factory.isNamespaceAware = true
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        // DOCTYPE 이 있는 부품은 거절한다 — 안쪽 엔티티를 겹쳐 펼치면 작은 부품 하나로 CPU 를 오래 쓴다 (관계 파일의 [parse] 와 같다)
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+        factory.setFeature("http://xml.org/sax/features/external-general-entities", false)
+        factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
+        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+        try {
+            ZipLayout.open(raw, entry).use { factory.newSAXParser().apply { setProperty(MAX_DEPTH_KEY, MAX_DEPTH) }.parse(it, handler) }
+        } catch (_: org.xml.sax.SAXException) {
+            throw ApiException.invalid("문서를 읽을 수 없습니다.")
+        }
     }
 
     private fun parse(xml: ByteArray): Document {
@@ -381,11 +459,19 @@ class AttachmentInspector {
 
     private fun tooComplex() = ApiException.invalid("문서의 압축을 풀면 너무 커서 올릴 수 없습니다.")
 
+    /** 문서 하나를 푼 크기의 합 — 안에 넣은 문서까지 함께 센다 */
+    private class Budget {
+        var used = 0L
+        var depth = 0
+    }
+
     private data class OfficeType(
         val mime: String,
         val main: String,
         /** 본문 부품의 자리 */
         val part: String,
+        /** 필드 코드가 있는 형식인가 — 워드 문서 */
+        val fields: Boolean = false,
     )
 
     private companion object {
@@ -406,11 +492,20 @@ class AttachmentInspector {
         const val BUFFER_BYTES = 8192
         const val BITS_PER_BYTE = 8
         const val BYTE = 0xFF
+        const val UTF8_LEAD = 0xC0
+        const val SNIFF_BYTES = 64
         const val JPEG_MARK = 0xFF.toByte()
         const val JPEG_SOS = 0xDA.toByte()
 
         /** 화소 상한을 잡을 때 친 화소당 바이트 — 8비트 4채널 (§5-10) */
         const val BYTES_PER_PIXEL = 4
+
+        /** 문서 안의 문서를 겹치는 깊이 */
+        const val MAX_OBJECT_DEPTH = 3
+        const val MACRO_PART = "vbaproject.bin"
+
+        /** 워드의 altChunk 로 품는 다른 형식 — 위 검사(매크로 · DDE)를 거치지 않는다 (보안 스캔, 2026-12-11) */
+        val FOREIGN_TYPES = listOf("application/rtf", "text/rtf", "text/html", "application/xhtml+xml", "message/rfc822", "multipart/related")
 
         /** 매크로를 담는 형식 이름에 드는 말(소문자) */
         val MACRO_TYPES = listOf("vbaproject", "vbadata", "macroenabled")
@@ -421,7 +516,7 @@ class AttachmentInspector {
         val OFFICE =
             mapOf(
                 "xlsx" to OfficeType("$OOXML.spreadsheetml.sheet", "$OOXML.spreadsheetml.sheet.main+xml", "/xl/workbook.xml"),
-                "docx" to OfficeType("$OOXML.wordprocessingml.document", "$OOXML.wordprocessingml.document.main+xml", "/word/document.xml"),
+                "docx" to OfficeType("$OOXML.wordprocessingml.document", "$OOXML.wordprocessingml.document.main+xml", "/word/document.xml", fields = true),
                 "pptx" to OfficeType("$OOXML.presentationml.presentation", "$OOXML.presentationml.presentation.main+xml", "/ppt/presentation.xml"),
             )
     }
