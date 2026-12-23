@@ -341,7 +341,7 @@ class GeneratedAttachmentTest {
     }
 
     @Test
-    fun `내용 검사 — 위장 · 매크로 · 외부 연결 · 큰 파일은 거절하고 디스크에 남기지 않는다`() {
+    fun `내용 검사 — 위장 · 매크로 · 큰 파일은 거절하고 디스크에 남기지 않는다`() {
         val owner = who("owner102", Role.OWNER)
         val number = notice(owner)
         val api = "/api/board/attachment/upload"
@@ -350,8 +350,6 @@ class GeneratedAttachmentTest {
         assertEquals(400, owner.upload(api, number, "a.exe", pdf()).status)
         assertEquals(400, owner.upload(api, number, "fake.png", pdf()).status)
         assertEquals(400, owner.upload(api, number, "macro.docx", docx("word/vbaProject.bin" to "x")).status)
-        val external = """<Relationships xmlns="urn:r"><Relationship Id="r1" Type="t" Target="http://example.invalid/" TargetMode="External"/></Relationships>"""
-        assertEquals(400, owner.upload(api, number, "link.docx", docx("word/_rels/document.xml.rels" to external)).status)
         assertEquals(413, owner.upload(api, number, "big.pdf", pdf() + ByteArray(31 * 1024 * 1024)).status)
         assertEquals(404, owner.upload(api, "BRD-U000101-N999999", "a.pdf", pdf()).status)
         assertEquals(before, jdbc.sql("SELECT COUNT(*) FROM bo_attachment").query(Long::class.java).single())

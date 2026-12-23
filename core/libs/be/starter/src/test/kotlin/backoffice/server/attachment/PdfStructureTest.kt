@@ -108,14 +108,14 @@ class PdfStructureTest {
     }
 
     @Test
-    fun `암호가 걸린 문서를 막는다 — 열람 암호가 없어도`() {
+    fun `암호가 걸린 문서는 다시 저장하지 않는다 — 열람 암호가 없어도`() {
         val raw =
             pdf { doc ->
                 val policy = StandardProtectionPolicy("owner-secret", "", AccessPermission())
                 policy.encryptionKeyLength = 256
                 doc.protect(policy)
             }
-        assertEquals("암호가 걸린 PDF 는 올릴 수 없습니다.", message(raw))
+        assertEquals("암호가 걸린 PDF 를 읽을 수 없습니다.", message(raw))
     }
 
     @Test

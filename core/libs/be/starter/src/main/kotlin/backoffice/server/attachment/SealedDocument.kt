@@ -11,21 +11,22 @@ internal object SealedDocument {
         return s.startsWith(DRM) && OPENABLE.none { s.contains(it, ignoreCase = true) } && s.indexOf(ZIP_END, raw.size - ZIP_TAIL) < 0
     }
 
-    /**
-     * 암호문 속의 글자로 읽히는 토막 — 엑셀은 csv 를 앞의 표시와 상관없이 글자로 읽어 수식 검사를 거쳐야 한다.
-     * 짧은 토막은 암호문에서 우연히 나온다. 다른 프로그램을 부르는 수식은 [MIN_TEXT] 자보다 길다
-     */
-    fun plainText(raw: ByteArray): ByteArray = TEXT.findAll(String(raw, Charsets.ISO_8859_1)).joinToString("\n") { it.value }.toByteArray(Charsets.ISO_8859_1)
-
-    /** 비밀번호 · 권한 관리(IRM)로 암호화한 오피스 문서 — OLE 안에 암호문(`EncryptedPackage`)이 있고 옛 오피스 문서 · 매크로 · 개체가 없다 */
+    /** 비밀번호 · 권한 관리(IRM)로 암호화한 오피스 문서 — OLE 안에 암호문(`EncryptedPackage`)이 있고 옛 오피스 본문 · 매크로가 없다 */
     fun isEncryptedOffice(raw: ByteArray): Boolean {
         val names = OleFile.of(raw)?.names ?: return false
         return "ENCRYPTEDPACKAGE" in names && OPEN_PARTS.none { it in names }
     }
 
+    /** 문서보안을 푼 파일의 끝에 프로그램이 붙이는 16바이트 표시를 뗀 것 — 표시가 없으면 그대로 */
+    fun withoutMark(raw: ByteArray): ByteArray {
+        val at = raw.size - MARK_BYTES
+        val marked = at > 0 && raw.copyOfRange(at, raw.size).toHexString() == MARK
+        return if (marked) raw.copyOf(at) else raw
+    }
+
+    private const val MARK = "00534344535a50010000000000000000"
+    private const val MARK_BYTES = 16
     private const val DRM = "SCDSA00"
-    private const val MIN_TEXT = 12
-    private val TEXT = Regex("[\\t\\r\\n -~]{$MIN_TEXT,}")
 
     /** 앞에 다른 글자가 있어도 여는 프로그램이 있는 형식의 표시 — PDF · 웹 묶음 · HTML · RTF */
     private val OPENABLE = listOf("%PDF-", "MIME-Version", "<html", "{\\rtf")
@@ -33,5 +34,5 @@ internal object SealedDocument {
     /** zip 끝 기록 — 끝에서부터 읽는 프로그램은 앞의 표시와 상관없이 zip 으로 연다 */
     private const val ZIP_END = "PK\u0005\u0006"
     private const val ZIP_TAIL = 65_557
-    private val OPEN_PARTS = OfficeObjects.MACROS + setOf("WORKBOOK", "BOOK", "WORDDOCUMENT", "POWERPOINT DOCUMENT", "\u0001OLE10NATIVE", "\u0001OLE")
+    private val OPEN_PARTS = setOf("WORKBOOK", "BOOK", "WORDDOCUMENT", "POWERPOINT DOCUMENT", "_VBA_PROJECT", "VBA")
 }

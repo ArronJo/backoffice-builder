@@ -15,15 +15,19 @@ import java.util.zip.Inflater
  * 짧은 이름(`/JS` · `/AA`)은 찾지 않는다. 그림 자료의 바이트와 우연히 겹치고, 동작이 되려면 어차피 긴 이름(`/S /JavaScript`)이 함께 있어야 한다.
  * ④ 그림 스트림(`/Subtype /Image` 사전 바로 뒤의 `stream`)은 풀지 않는다 — 그림 자료에는 동작이 들 자리가 없고, 풀면 스캔 문서가 상한에 걸리고
  *    그림 바이트가 이름과 우연히 겹쳐 정상 문서를 거절한다. 개체 묶음 표시(③ 의 판정)가 함께 있으면 그림으로 보지 않는다 (모의해킹 6차 판단, 사용자 결정 2026-12-10).
- * 암호가 걸린 문서는 안을 볼 수 없어 받지 않는다. 평문은 메모리에서만 다룬다 (§3-4)
+ * 암호가 걸린 문서도 이 검사를 먼저 거친다. 암호 표시를 다른 표기로 숨긴 문서는 거절한다. 평문은 메모리에서만 다룬다 (§3-4)
  */
 internal object PdfScan {
-    fun check(raw: ByteArray) {
-        val names = Names()
+    /** [locked] 면 암호 표시를 거절하지 않는다 — 암호화하지 않는 자리(이름 · 개체 표)는 암호가 걸린 문서에서도 똑같이 본다 (§4-2-4) */
+    fun check(
+        raw: ByteArray,
+        locked: Boolean = false,
+    ) {
+        val names = Names(locked)
         for (b in raw) names.feed(b)
         names.end()
         val images = checkObjectStreams(raw)
-        val work = Work(raw, AttachmentLimits.MAX_OFFICE_BYTES, raw.size.toLong() * INPUT_TIMES + BUDGET_BASE)
+        val work = Work(raw, AttachmentLimits.MAX_OFFICE_BYTES, raw.size.toLong() * INPUT_TIMES + BUDGET_BASE, locked)
         try {
             var at = indexOf(raw, STREAM, 0)
             while (at >= 0) {
@@ -76,6 +80,7 @@ internal object PdfScan {
         private val raw: ByteArray,
         private var outputLeft: Long,
         private var inputLeft: Long,
+        private val locked: Boolean,
     ) {
         private val buffer = ByteArray(BUFFER_BYTES)
         private val zlib = Inflater(false)
@@ -109,7 +114,7 @@ internal object PdfScan {
             inflater.reset()
             var finished = false
             var counted = 0L
-            val names = Names()
+            val names = Names(locked)
             try {
                 inflater.setInput(raw, start, raw.size - start)
                 while (!inflater.finished()) {
@@ -409,7 +414,9 @@ internal object PdfScan {
      * 다시 넣는 바이트 안의 `(` 는 문자열 시작으로 보지 않는다 — 바이트마다 많아야 두 번 읽어 `((((…` 로 검사 시간을 늘리지 못한다.
      * 문자열에 숨긴 동작은 해석기 검사([PdfStructure])가 본다 (사용자 결정, 2026-12-15)
      */
-    private class Names {
+    private class Names(
+        private val locked: Boolean,
+    ) {
         private val name = StringBuilder()
         private var inName = false
         private var hex = -1
@@ -518,7 +525,7 @@ internal object PdfScan {
             if (!inName) return
             inName = false
             val text = name.toString()
-            if (text == "Encrypt") throw ApiException.invalid("암호가 걸린 PDF 는 올릴 수 없습니다.")
+            if (text == "Encrypt" && !locked) throw ApiException.invalid("암호가 걸린 PDF 를 읽을 수 없습니다.")
             if (text in ACTIVE) throw ApiException.invalid("스크립트 · 프로그램 실행 · 내장 파일이 든 PDF 는 올릴 수 없습니다.")
         }
 

@@ -48,39 +48,62 @@ internal object PdfStructure {
         return out
     }
 
+    /**
+     * 암호가 걸린 문서인가 — 암호 없이 열리는 문서(인쇄 · 편집만 막은 것)는 안을 검사하고, 암호를 알아야 열리는 문서는 검사하지 못한 채로 받는다
+     * (docs/21. 파일 저장.md §4-2-4, 사용자 결정 2026-12-23)
+     */
+    fun checkLocked(raw: ByteArray): Boolean {
+        val document = open(raw) ?: return true
+        return document.use {
+            it.isEncrypted.also { locked -> if (locked) walk(it, Walk(locked = true)) }
+        }
+    }
+
+    /** 문서를 연다 — 암호를 알아야 열리면 null */
+    private fun open(raw: ByteArray): PDDocument? =
+        try {
+            Loader.loadPDF(raw, "", null, null, IOUtils.createMemoryOnlyStreamCache())
+        } catch (_: InvalidPasswordException) {
+            null
+        } catch (_: IOException) {
+            throw unreadable()
+        }
+
     private fun inspect(
         raw: ByteArray,
         after: (PDDocument) -> Unit,
     ) {
-        val document =
-            try {
-                Loader.loadPDF(raw, "", null, null, IOUtils.createMemoryOnlyStreamCache())
-            } catch (_: InvalidPasswordException) {
-                throw encrypted()
-            } catch (_: IOException) {
-                throw unreadable()
-            }
+        val document = open(raw) ?: throw encrypted()
         document.use {
-            val cos = it.document
-            if (it.isEncrypted || cos.isEncrypted) throw encrypted()
-            try {
-                val walk = Walk()
-                walk.visit(cos.trailer)
-                for (key in cos.xrefTable.keys) walk.visit(cos.getObjectFromPool(key))
-                after(it)
-            } catch (e: ApiException) {
-                throw e
-            } catch (_: IOException) {
-                throw unreadable()
-            } catch (_: RuntimeException) {
-                // 해석기 안의 예상 못 한 오류 — 안을 다 보지 못했으므로 받지 않는다
-                throw unreadable()
-            }
+            if (it.isEncrypted || it.document.isEncrypted) throw encrypted()
+            walk(it, Walk(), after)
+        }
+    }
+
+    private fun walk(
+        document: PDDocument,
+        walk: Walk,
+        after: (PDDocument) -> Unit = {},
+    ) {
+        val cos = document.document
+        try {
+            walk.visit(cos.trailer)
+            for (key in cos.xrefTable.keys) walk.visit(cos.getObjectFromPool(key))
+            after(document)
+        } catch (e: ApiException) {
+            throw e
+        } catch (_: IOException) {
+            throw unreadable()
+        } catch (_: RuntimeException) {
+            // 해석기 안의 예상 못 한 오류 — 안을 다 보지 못했으므로 받지 않는다
+            throw unreadable()
         }
     }
 
     /** 개체 그래프를 한 번씩만 돈다 — 서로 가리키는 개체가 돌고 돌지 않게, 도는 양에 상한을 둔다 */
-    private class Walk {
+    private class Walk(
+        private val locked: Boolean = false,
+    ) {
         private val seen: MutableSet<COSBase> = Collections.newSetFromMap(IdentityHashMap())
         private val todo = ArrayDeque<COSBase>()
         private var left = MAX_NODES
@@ -119,12 +142,12 @@ internal object PdfStructure {
         }
 
         private fun name(n: COSName) {
-            if (n.name == ENCRYPT) throw encrypted()
+            if (n.name == ENCRYPT && !locked) throw encrypted()
             if (n.name in PdfScan.ACTIVE) throw active()
         }
     }
 
-    private fun encrypted() = ApiException.invalid("암호가 걸린 PDF 는 올릴 수 없습니다.")
+    private fun encrypted() = ApiException.invalid("암호가 걸린 PDF 를 읽을 수 없습니다.")
 
     private fun active() = ApiException.invalid("스크립트 · 프로그램 실행 · 내장 파일이 든 PDF 는 올릴 수 없습니다.")
 
