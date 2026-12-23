@@ -4,6 +4,7 @@ import backoffice.server.web.ApiException
 import org.apache.tika.Tika
 import org.springframework.stereotype.Component
 import org.w3c.dom.Document
+import org.w3c.dom.Element
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.helpers.DefaultHandler
@@ -301,6 +302,7 @@ class AttachmentInspector {
         val entries = ZipLayout.entries(raw, AttachmentLimits.MAX_OFFICE_ENTRIES) ?: throw tooComplex()
         var total = 0L
         var mainFound = false
+        val links = HashMap<String, Set<String>>()
         val buffer = ByteArray(BUFFER_BYTES)
         for (entry in entries) {
             val path = entry.name.lowercase()
@@ -321,10 +323,15 @@ class AttachmentInspector {
             }
             if (size > RATIO_FLOOR_BYTES && entry.compressedSize > 0 && size / entry.compressedSize > AttachmentLimits.MAX_OFFICE_RATIO) throw tooComplex()
             if (path == CONTENT_TYPES) mainFound = hasMainType(parse(xml.toByteArray()), mainType)
-            if (path.endsWith(".rels")) rejectRelations(parse(xml.toByteArray()))
-            if (mainType.fields && looksXml(head, minOf(size, SNIFF_BYTES.toLong()).toInt())) rejectFields(raw, entry)
+            if (path.endsWith(".rels")) rejectRelations(parse(xml.toByteArray())).let { if (it.isNotEmpty()) links[OfficeLinks.partOf(path)] = it }
+            if (mainType.fields && looksXml(head, minOf(size, SNIFF_BYTES.toLong()).toInt())) scan(raw, entry, FieldScan())
         }
         if (!mainFound) throw mismatch()
+        // 링크를 쓰는 부품 — 위에서 크기 상한을 모두 확인한 뒤에 읽는다. 부품이 없으면 어디에 쓰는지 알 수 없어 거절한다
+        for ((part, ids) in links) {
+            val entry = entries.find { it.name.lowercase() == part } ?: throw external()
+            scan(raw, entry, OfficeLinks.Scan(ids))
+        }
     }
 
     /**
@@ -358,8 +365,12 @@ class AttachmentInspector {
         return found
     }
 
-    /** 관계 파일 — 바깥 주소를 부르는 연결과, 매크로 · 내장 개체 · 내장 파일 · ActiveX 를 가리키는 관계를 거절한다 */
-    private fun rejectRelations(doc: Document) {
+    /**
+     * 관계 파일 — 바깥 주소를 부르는 연결과, 매크로 · 내장 개체 · 내장 파일 · ActiveX 를 가리키는 관계를 거절한다.
+     * @return 웹 · 메일 링크의 관계 번호 — 클릭하는 자리에만 쓰였는지는 [OfficeLinks.Scan] 이 본다
+     */
+    private fun rejectRelations(doc: Document): Set<String> {
+        val links = HashSet<String>()
         val rels = doc.getElementsByTagNameNS("*", "Relationship")
         for (i in 0 until rels.length) {
             val attrs = rels.item(i).attributes
@@ -369,7 +380,9 @@ class AttachmentInspector {
                     ?.trim()
                     .equals("External", ignoreCase = true)
             ) {
-                throw external()
+                val rel = rels.item(i) as Element
+                if (!OfficeLinks.isWeb(rel)) throw external()
+                links += rel.getAttribute("Id").trim()
             }
             val type =
                 attrs
@@ -384,6 +397,7 @@ class AttachmentInspector {
                 throw ApiException.invalid("매크로나 내장 개체가 있는 문서는 올릴 수 없습니다.")
             }
         }
+        return links
     }
 
     /**
@@ -405,13 +419,11 @@ class AttachmentInspector {
         return b(at) == '<'.code && (next == -1 || next >= UTF8_LEAD || next.toChar().isLetter() || next.toChar() in "?!_:")
     }
 
-    /**
-     * 필드 코드 검사 — 관계 파일 없이 본문 안에서 다른 프로그램을 부르는 DDE · DDEAUTO 필드를 거절한다 (§4-6).
-     * 필드 코드는 여러 조각(`instrText`)으로 나뉘어 적힐 수 있어 필드 경계(`fldChar`)까지 이어 붙여 본다. 큰 본문도 흐름으로 읽는다
-     */
-    private fun rejectFields(
+    /** 부품 하나를 흐름으로 읽으며 [handler] 로 검사한다 — 큰 본문도 메모리에 펼치지 않는다 */
+    private fun scan(
         raw: ByteArray,
         entry: ZipLayout.Entry,
+        handler: DefaultHandler,
     ) {
         val factory = SAXParserFactory.newInstance()
         factory.isNamespaceAware = true
@@ -422,14 +434,15 @@ class AttachmentInspector {
         factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false)
         factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
         try {
-            ZipLayout.open(raw, entry).use { factory.newSAXParser().apply { setProperty(MAX_DEPTH_KEY, MAX_DEPTH) }.parse(it, FieldScan()) }
+            ZipLayout.open(raw, entry).use { factory.newSAXParser().apply { setProperty(MAX_DEPTH_KEY, MAX_DEPTH) }.parse(it, handler) }
         } catch (_: org.xml.sax.SAXException) {
             throw ApiException.invalid("문서를 읽을 수 없습니다.")
         }
     }
 
     /**
-     * 필드 코드를 Word 가 읽는 대로 다시 짠다 (보안 스캔, 2026-12-11 · 2026-12-21).
+     * 필드 코드 검사 — 관계 파일 없이 본문 안에서 다른 프로그램을 부르는 DDE · DDEAUTO 필드를 거절한다 (§4-6).
+     * 필드 코드는 여러 조각(`instrText`)으로 나뉘어 적힐 수 있어 필드 경계(`fldChar`)까지 이어 붙여, Word 가 읽는 대로 다시 짠다 (보안 스캔, 2026-12-11 · 2026-12-21).
      * - 필드는 `fldChar` 의 begin · separate · end 로 겹칠 수 있다. 바깥 필드의 이름이 정해지기 전에 안쪽 필드가 오면 거절한다([unknown])
      *   — `QUOTE 68 68 69 65 85 84 79` 처럼 안쪽 필드로 `DDEAUTO` 를 만들어 내는 꼴을 잡는다. `fldSimple` 도 필드 하나로 본다
      * - 필드 요소(`fldChar` · `instrText` · `fldSimple`)는 WordprocessingML 이름공간에서만 받는다. 다른 이름공간의 같은 이름은 거절한다
@@ -653,7 +666,7 @@ class AttachmentInspector {
         }
     }
 
-    private fun external() = ApiException.invalid("외부 주소로 연결되는 문서는 올릴 수 없습니다.")
+    private fun external() = OfficeLinks.external()
 
     private fun parse(xml: ByteArray): Document {
         val factory = DocumentBuilderFactory.newInstance()
