@@ -341,6 +341,33 @@ class GeneratedAttachmentTest {
     }
 
     @Test
+    fun `감사 기록 — 올리기 · 내려받기 · 삭제에 파일 번호와 이름을 가리지 않고 남긴다`() {
+        val owner = who("owner102", Role.OWNER)
+        val number = notice(owner)
+        val name = "홍길동_740421-1234567.pdf"
+
+        fun upload() = owner.upload("/api/board/attachment/upload", number, name, pdf()).body["id"].asString()
+        val a = upload()
+        val b = upload()
+        assertEquals(200, owner.postRaw("/api/board/attachment/download", mapOf("number" to number, "id" to a, "reason" to "확인")).first)
+        assertEquals(200, owner.post("/api/board/attachment/delete", mapOf("number" to number, "id" to a)).status)
+        val sealed = owner.seal("/api/attachments/delete", mapOf("password" to PW))
+        assertEquals(200, owner.post("/api/attachments/delete", mapOf("id" to b, "reason" to "중복", "sealed" to sealed)).status)
+
+        val records =
+            jdbc
+                .sql("SELECT record FROM bo_audit_outbox UNION ALL SELECT record FROM bo_audit_chain")
+                .query(String::class.java)
+                .list()
+                .filterNotNull()
+        for ((action, id) in listOf("FILE_UPLOAD" to a, "FILE_DOWNLOAD" to a, "FILE_DELETE" to a, "FILE_UPLOAD" to b, "FILE_DELETE" to b)) {
+            val r = records.single { "\"action\":\"$action\"" in it && id in it }
+            assertTrue("\"name\":\"$name\"" in r, r)
+        }
+        assertTrue(records.any { "FILE_DELETE" in it && b in it && "\"reason\":\"중복\"" in it })
+    }
+
+    @Test
     fun `내용 검사 — 위장 · 매크로 · 큰 파일은 거절하고 디스크에 남기지 않는다`() {
         val owner = who("owner102", Role.OWNER)
         val number = notice(owner)

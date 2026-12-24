@@ -98,8 +98,8 @@ class AttachmentAdminController(
         val (menu, number) = attachments.locate(t.id, limits(req, "update")) ?: throw ApiException.notFound()
         passwordConfirm.check(ctx, envelopes.open(t.sealed, "/api/attachments/delete")["password"].orEmpty())
         attachments.delete(menu, AttachmentRef(number, t.id), req)
-        // 글 화면의 삭제와 구분되게 사유를 함께 남긴다 — 파일 이름은 남기지 않는다
-        ctx.requestBody = linkedMapOf("menu" to menu, "number" to number, "id" to t.id, "reason" to reason)
+        // 글 화면의 삭제와 구분되게 사유를 함께 남긴다
+        ctx.requestBody = (ctx.requestBody as Map<*, *>) + ("reason" to reason)
         return mapOf("message" to "파일을 삭제했습니다.")
     }
 

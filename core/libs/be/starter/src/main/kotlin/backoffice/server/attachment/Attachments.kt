@@ -6,6 +6,7 @@ import backoffice.crypto.Randoms
 import backoffice.pii.Pii
 import backoffice.pii.PiiPatterns
 import backoffice.pii.PiiType
+import backoffice.server.audit.AuditWriter
 import backoffice.server.config.BackofficeProperties
 import backoffice.server.db.DbTime
 import backoffice.server.pii.Downloads
@@ -180,8 +181,7 @@ class Attachments(
                     fileKey,
                     actor,
                 ).update()
-            // 파일 이름에 개인정보가 들어갈 수 있어 감사 로그에 남기지 않는다
-            RequestContext.of(req).requestBody = linkedMapOf("menu" to menu, "number" to number, "id" to id, "mime" to checked.mime, "scan" to scan)
+            RequestContext.of(req).requestBody = audit(menu, number, id, name) + mapOf("mime" to checked.mime, "scan" to scan)
             list(menu, number).first { it.id == id }
         }
     }
@@ -337,9 +337,9 @@ class Attachments(
     ): ResponseEntity<ByteArray> {
         val row = list(menu, q.number).firstOrNull { it.id == q.id } ?: throw ApiException.notFound()
         Downloads.declare(req, q.reason, emptyList(), row.mime, false)
-        RequestContext.of(req).requestBody = linkedMapOf("menu" to menu, "number" to q.number, "id" to q.id)
-        downloads.require(RequestContext.of(req))
         val stored = stored(menu, q.number, q.id) ?: throw ApiException.notFound()
+        RequestContext.of(req).requestBody = audit(menu, q.number, q.id, stored.name)
+        downloads.require(RequestContext.of(req))
         val path = resolve(stored.path)
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
             log.error("첨부 파일이 디스크에 없다 — id={}", q.id)
@@ -387,15 +387,26 @@ class Attachments(
         ref: AttachmentRef,
         req: HttpServletRequest,
     ) {
-        val rel = stored(menu, ref.number, ref.id)?.path ?: throw ApiException.notFound()
-        RequestContext.of(req).requestBody = linkedMapOf("menu" to menu, "number" to ref.number, "id" to ref.id)
+        val stored = stored(menu, ref.number, ref.id) ?: throw ApiException.notFound()
+        RequestContext.of(req).requestBody = audit(menu, ref.number, ref.id, stored.name)
         // 행과 함께 파일 키가 지워진다 — 디스크에 남은 본문 암호문은 이제 풀 수 없다 (docs/21. 파일 저장.md §6-5 · §7-2)
         jdbc.sql("DELETE FROM bo_attachment WHERE id = ?").param(ref.id).update()
         afterTx(onCommit = true) {
-            remove(rel)
+            remove(stored.path)
             flushDeleted()
         }
     }
+
+    /**
+     * 올리기 · 내려받기 · 삭제의 감사 기록 — 지운 뒤에도 어떤 파일이었는지 알 수 있게 이름을 가리지 않고 남긴다
+     * (사용자 결정, 2026-12-24 — docs/09. 감사 로그/01. 요구사항.md §2-7-1)
+     */
+    private fun audit(
+        menu: String,
+        number: String,
+        id: String,
+        name: String,
+    ): Map<String, Any> = linkedMapOf("menu" to menu, "number" to number, "id" to id, "name" to AuditWriter.Verbatim(name))
 
     /** 업무 행을 지울 때 부른다 — 파일은 트랜잭션이 확정된 뒤에 지운다 (docs/21. 파일 저장.md §7-2) */
     fun deleteAll(
@@ -419,6 +430,7 @@ class Attachments(
     private class Stored(
         val path: String,
         val fileKey: ByteArray?,
+        val name: String,
     )
 
     private fun stored(
@@ -427,9 +439,9 @@ class Attachments(
         id: String,
     ): Stored? =
         jdbc
-            .sql("SELECT stored_path, file_key FROM bo_attachment WHERE id = ? AND menu = ? AND number = ?")
+            .sql("SELECT stored_path, file_key, name FROM bo_attachment WHERE id = ? AND menu = ? AND number = ?")
             .params(id, menu, number)
-            .query { rs, _ -> Stored(rs.getString(1), rs.getBytes(2)) }
+            .query { rs, _ -> Stored(rs.getString(1), rs.getBytes(2), crypto.decryptName(id, rs.getBytes(3))) }
             .optional()
             .orElse(null)
 
