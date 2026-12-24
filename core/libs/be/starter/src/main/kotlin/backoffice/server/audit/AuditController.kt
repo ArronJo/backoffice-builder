@@ -49,7 +49,7 @@ class AuditController(
         val ip: String?,
         val browser: String?,
         val os: String?,
-        /** 대상 — 처리한 계정(account.loginId), 없으면 요청에 담긴 ID(request.loginId). 로그인은 입력한 ID (docs/16. 화면.md §1-17) */
+        /** 대상 — 처리한 계정(account.loginId), 없으면 요청에 담긴 ID(request.loginId), 첨부 기록(`FILE_…`)은 파일 이름(request.name). 로그인은 입력한 ID (docs/16. 화면.md §1-17) */
         val target: String?,
     )
 
@@ -107,12 +107,14 @@ class AuditController(
                     val tree = runCatching { json.readTree(record) }.getOrNull()
 
                     fun text(vararg path: String) = path.fold(tree) { n, k -> n?.get(k) }?.takeIf { it.isString }?.asString()
-                    val target = text("account", "loginId") ?: text("request", "loginId")
+                    val action = rs.getString(4)
+                    val target =
+                        text("account", "loginId") ?: text("request", "loginId") ?: if (action.startsWith("FILE_")) text("request", "name") else null
                     Row(
                         rs.getLong(1).toString(),
                         rs.getString(2),
                         rs.getString(3),
-                        rs.getString(4),
+                        action,
                         rs.getString(5),
                         record,
                         text("client", "ip"),

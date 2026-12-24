@@ -252,9 +252,14 @@ export function AuditPage() {
                     <Td wrap className={`${CELL} max-w-[150px]`}>
                       <span className="font-mono text-micro break-all">{r.action}</span>
                     </Td>
-                    <Td className={CELL}>{r.target ?? '-'}</Td>
+                    {/* 대상 — 첨부 기록은 파일 이름(200자까지)이라 두 줄까지만 보이고 전체는 상세 · 말풍선으로 (docs/16. 화면.md §1-17) */}
+                    <Td wrap className={`${CELL} max-w-[220px] min-w-[110px]`}>
+                      <span className="line-clamp-2 break-all" title={r.target ?? undefined}>
+                        {r.target ?? '-'}
+                      </span>
+                    </Td>
                     {/* 상세 설명이 옆 칸으로 넘치지 않게 — 칸 안에서 줄을 바꾼다 */}
-                    <Td wrap className={`${CELL} max-w-[360px] min-w-[180px] align-top`}>
+                    <Td wrap className={`${CELL} max-w-[360px] min-w-[140px] align-top`}>
                       <ActionHelpCell action={r.action} detail={detail} />
                     </Td>
                     <Td className={`${CELL} font-mono`}>{r.ip ?? '-'}</Td>

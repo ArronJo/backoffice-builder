@@ -4,6 +4,7 @@ import backoffice.crypto.password.PasswordHasher
 import backoffice.server.Browser
 import backoffice.server.TestKeys
 import backoffice.server.account.Accounts
+import backoffice.server.audit.ChainWorker
 import backoffice.server.auth.MinRole
 import backoffice.server.auth.Role
 import backoffice.server.business.Business
@@ -27,6 +28,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
@@ -75,6 +78,8 @@ class GeneratedAttachmentTest {
     @Autowired lateinit var hasher: PasswordHasher
 
     @Autowired lateinit var jdbc: JdbcClient
+
+    @Autowired lateinit var worker: ChainWorker
 
     private val uploads get() = keyDir.resolve("uploads")
 
@@ -366,6 +371,13 @@ class GeneratedAttachmentTest {
             assertTrue("\"name\":\"$name\"" in r, r)
         }
         assertTrue(records.any { "FILE_DELETE" in it && b in it && "\"reason\":\"중복\"" in it })
+
+        // 목록의 대상 칸에도 파일 이름이 나온다 (docs/16. 화면.md §1-17)
+        worker.tick()
+        val today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString()
+        val rows = owner.post("/api/audit/list", mapOf("from" to today, "to" to today, "actor" to "owner102", "page" to "1", "size" to "50")).body["page"]["items"]
+        val targets = rows.filter { a in it["record"].asString() || b in it["record"].asString() }.map { it["target"].asString() }
+        assertEquals(List(5) { name }, targets)
     }
 
     @Test
