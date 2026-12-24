@@ -611,6 +611,10 @@ class Attachments(
         if (name.isEmpty() || name.length > MAX_NAME) throw ApiException.invalid("파일 이름이 올바르지 않습니다.")
         // 경로 구분 글자 · Windows 금지 글자 · 제어 · 서식 글자(U+202E 등)는 잘라 내지 않고 거절한다 (§4-10, 사용자 결정 2026-12-22 — 전: 경로를 잘라 냄)
         FileNames.check(name, "")
+        // 이름은 지울 수 없는 감사 기록에 그대로 남는다 — 개인정보가 든 이름은 받지 않는다 (§4-11, 사용자 결정 2026-12-24)
+        if (PiiPatterns.inFileName(name)) {
+            throw ApiException.invalid("파일 이름에 개인정보(주민등록번호 · 휴대폰 번호 · 카드번호 · e-mail)가 있어 올릴 수 없습니다. 파일 이름을 바꿔 다시 올리세요.")
+        }
         return name
     }
 

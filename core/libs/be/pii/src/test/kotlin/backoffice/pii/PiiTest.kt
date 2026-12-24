@@ -1,6 +1,8 @@
 package backoffice.pii
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -129,5 +131,34 @@ class PiiTest {
         val json = PiiReveal.run { mapper(PiiJson.Mode.AUDIT) { found += it }.writeValueAsString(sample) }.first
         assertEquals(true, "740421-1234567" !in json && "\"memo\":\"고객 주민번호 <개인정보> 확인\"" in json, json)
         assertEquals(listOf("memo"), found)
+    }
+
+    @Test
+    fun `파일 이름의 개인정보 — 번호 · e-mail 은 찾고, 날짜 · 일련번호 · 배율 표기는 찾지 않는다`() {
+        for (n in listOf(
+            "740421-1234567.pdf",
+            "a_7404211234567.pdf",
+            "740421_1234567.pdf",
+            "신청 01012345678.xlsx",
+            "a_010_1234_5678_b.pdf",
+            "+82-10-1234-5678.pdf",
+            "1234-5678-9012-3456.pdf",
+            "3712 345678 90123.pdf",
+            "hong@test.com.pdf",
+        )) {
+            assertTrue(PiiPatterns.inFileName(n), n)
+        }
+        for (n in listOf(
+            "홍길동_신분증.pdf",
+            "icon@2x.png",
+            "20261224_093016.jpg",
+            "10-20260101.pdf",
+            "1798075816000.png",
+            "1798075816.txt",
+            "20260101_1234_5678.pdf",
+            "ORD-U261027-N000123.pdf",
+        )) {
+            assertFalse(PiiPatterns.inFileName(n), n)
+        }
     }
 }

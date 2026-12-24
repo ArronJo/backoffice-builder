@@ -9,14 +9,31 @@ object PiiPatterns {
     // 앞뒤가 숫자가 아니어야 한다 — 더 긴 숫자의 일부를 잘못 잡지 않게.
     // 묶음 사이의 구분자는 하이픈 · 점(앞뒤 빈칸 하나씩까지) 또는 빈칸 하나 (010.1234.5678 · 010 - 1234 - 5678 · 740421 1234567)
     private const val SEP = """(?: ?[-.] ?| )?"""
+    private val FILE_RRN = Regex("""(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$SEP[1-8]\d{6}(?!\d)""")
+    private val FILE_PHONE = Regex("""(?<!\d)(?:\+82${SEP}0?|0)1[016789]$SEP\d{3,4}$SEP\d{4}(?!\d)""")
+    private val cards =
+        listOf(
+            Regex("""(?<!\d)\d{4}$SEP\d{4}$SEP\d{4}$SEP\d{4}(?!\d)"""),
+            Regex("""(?<!\d)3[47]\d{2}$SEP\d{6}$SEP\d{5}(?!\d)"""),
+        )
     private val patterns =
         listOf(
             Regex("""(?<!\d)\d{6}$SEP[1-8]\d{6}(?!\d)"""),
             // 나라 번호를 붙인 표기도 — +82-10-1234-5678 · +82 010 1234 5678
             Regex("""(?<!\d)(?:\+82$SEP)?0?1[016789]$SEP\d{3,4}$SEP\d{4}(?!\d)"""),
-            Regex("""(?<!\d)\d{4}$SEP\d{4}$SEP\d{4}$SEP\d{4}(?!\d)"""),
-            Regex("""(?<!\d)3[47]\d{2}$SEP\d{6}$SEP\d{5}(?!\d)"""),
-        )
+        ) + cards
+
+    /**
+     * 올리는 파일 이름을 거절할 개인정보가 있는가 (docs/21. 파일 저장.md §4-11). 잘못 걸리면 업무가 막히므로 [redact] 보다 좁게 본다
+     * — 주민등록번호는 앞 6자리가 날짜일 때, 휴대폰은 `0` 이나 `+82` 로 시작할 때만. e-mail 은 확장자를 떼고 본다(`icon@2x.png`).
+     * 파일 이름에 흔한 `_` 구분은 주민등록번호 · 휴대폰에만 본다 — 카드에도 보면 `20260101_1234_5678` 이 걸린다
+     */
+    fun inFileName(name: String): Boolean {
+        val base = name.substringBeforeLast('.')
+        val flat = String(CharArray(base.length) { narrow(base[it]) })
+        val dashed = flat.replace('_', '-')
+        return FILE_RRN.containsMatchIn(dashed) || FILE_PHONE.containsMatchIn(dashed) || cards.any { it.containsMatchIn(flat) } || redactEmails(base) != base
+    }
 
     fun redact(text: String?): String? {
         if (text == null) return null

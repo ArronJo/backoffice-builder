@@ -344,7 +344,8 @@ class GeneratedAttachmentTest {
     fun `감사 기록 — 올리기 · 내려받기 · 삭제에 파일 번호와 이름을 가리지 않고 남긴다`() {
         val owner = who("owner102", Role.OWNER)
         val number = notice(owner)
-        val name = "홍길동_740421-1234567.pdf"
+        // 받는 이름이지만 기록기의 패턴 검사(휴대폰 모양)에는 걸린다 — 그래도 가리지 않아야 한다
+        val name = "홍길동_10-20260101.pdf"
 
         fun upload() = owner.upload("/api/board/attachment/upload", number, name, pdf()).body["id"].asString()
         val a = upload()
@@ -365,6 +366,22 @@ class GeneratedAttachmentTest {
             assertTrue("\"name\":\"$name\"" in r, r)
         }
         assertTrue(records.any { "FILE_DELETE" in it && b in it && "\"reason\":\"중복\"" in it })
+    }
+
+    @Test
+    fun `파일 이름에 개인정보가 있으면 거절하고, 그 이름을 감사 기록에도 남기지 않는다`() {
+        val owner = who("owner102", Role.OWNER)
+        val number = notice(owner)
+        for (name in listOf("신청서_740421-1234567.pdf", "x_010_1234_5678.pdf", "card 1234-5678-9012-3456.pdf", "hong@test.com.pdf")) {
+            val r = owner.upload("/api/board/attachment/upload", number, name, pdf())
+            assertEquals(400, r.status, name)
+            assertTrue("개인정보" in r.message().orEmpty(), r.toString())
+        }
+        assertEquals(0, owner.post("/api/board/attachment/list", mapOf("number" to number)).body.size())
+        val records = jdbc.sql("SELECT record FROM bo_audit_outbox UNION ALL SELECT record FROM bo_audit_chain").query(String::class.java).list()
+        for (part in listOf("신청서_", "x_010", "1234-5678-9012", "hong@")) assertTrue(records.none { part in it!! }, part)
+        // 사람 이름만 있는 파일은 받는다
+        assertEquals(200, owner.upload("/api/board/attachment/upload", number, "홍길동_신분증.pdf", pdf()).status)
     }
 
     @Test
