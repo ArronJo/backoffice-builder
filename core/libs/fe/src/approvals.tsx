@@ -194,11 +194,12 @@ export function RequestAccessDialog({
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    // 닫을 때도 지운다 — 보내지 않고 닫은 비밀번호를 메모리에 두지 않는다
+    setPassword('');
     if (open) {
       setNotice(null);
       setDone(false);
       setApprover('');
-      setPassword('');
     }
   }, [open]);
 

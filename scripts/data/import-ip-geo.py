@@ -23,6 +23,7 @@ import ipaddress
 import os
 import sqlite3
 import sys
+import zlib
 
 BATCH = 50_000
 INDEXES = (
@@ -168,7 +169,7 @@ def main():
         }
         con.executemany("INSERT OR REPLACE INTO ip_geo_meta VALUES (?, ?)", meta.items())
         con.execute("COMMIT")
-    except (ValueError, OSError, csv.Error, sqlite3.Error) as e:
+    except (ValueError, OSError, EOFError, zlib.error, csv.Error, sqlite3.Error) as e:  # 잘린 .gz 는 EOFError · 깨진 .gz 는 zlib.error
         con.execute("ROLLBACK")
         return err(f"넣지 못했습니다 — {e}. DB 는 그대로입니다", "파일이 DB-IP Lite CSV(나라 판 3칸 · 도시 판 8칸)인지, 압축이 깨지지 않았는지 확인하세요")
     total = con.execute("SELECT COUNT(*) FROM ip_geo").fetchone()[0]

@@ -35,10 +35,10 @@ import {
 import NextLink from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { goLogin, markAlive, messageOf, onSessionExpiresIn, post, installClickGuard, takeJustLoggedIn } from './api';
+import { goLogin, isRedirected, markAlive, messageOf, onSessionExpiresIn, post, installClickGuard, takeJustLoggedIn } from './api';
 import { canSee, formatSeconds, roleLabel } from './labels';
 import { isAnimalAvatar, isObjectAvatar, isPrimaryOwnerAvatar, UserAvatar } from './avatars';
-import { Button, cx, IconButton, LoginWhen, Notice, Popover, Popup, ProgressBar, Spinner, ThemeToggle, type LoginTrace } from './ui';
+import { Button, ConfirmDialog, cx, IconButton, LoginWhen, Notice, Popover, Popup, ProgressBar, Spinner, ThemeToggle, type LoginTrace } from './ui';
 import { BrandLogo, BrandName } from './branding';
 import { isSystemPath, SYSTEM_MENU, systemHref, systemMenuOf } from './systemMenu';
 
@@ -121,6 +121,8 @@ export type Dashboard = {
 
 type SessionStatus = {
   active: boolean;
+  /** 이 세션의 로그인 ID — 다른 탭에서 사람이 바뀌었는지 본다 */
+  loginId?: string | null;
   remaining: number | string;
   absoluteRemaining: number | string;
   ended: { reason: string; message: string; at: string | null; ip: string | null } | null;
@@ -189,7 +191,7 @@ function navItems(d: Dashboard): { work: NavItem[]; common: NavItem[]; settings:
 }
 
 /** 세션 시계 — 1분마다 상태 확인 · 연장 팝업 · 최대 시간 팝업 (docs/03. 로그인.md §6-5 ~ §6-9 · §6-18 · §6-31 · §8) */
-function useSessionWatch() {
+function useSessionWatch(me: string | undefined) {
   const [idleAt, setIdleAt] = useState<number | null>(null);
   const [absAt, setAbsAt] = useState<number | null>(null);
   const [now, setNow] = useState<number>(0);
@@ -197,6 +199,10 @@ function useSessionWatch() {
   const [extendError, setExtendError] = useState<string | null>(null);
   const absShown = useRef(false);
   const checking = useRef(false);
+  const user = useRef(me);
+  useEffect(() => {
+    user.current = me;
+  }, [me]);
 
   const apply = useCallback((s: SessionStatus) => {
     const t = Date.now();
@@ -212,6 +218,11 @@ function useSessionWatch() {
       const s = await post<SessionStatus>('/api/session/status');
       if (!s.active) {
         goLogin(s.ended);
+        return null;
+      }
+      // 다른 탭에서 로그아웃하고 다른 사람이 로그인했다 — 앞 사람의 화면(원문 등)을 버리고 새로 연다
+      if (user.current && s.loginId && s.loginId !== user.current) {
+        window.location.assign('/');
         return null;
       }
       apply(s);
@@ -414,7 +425,7 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [editAvatar, setEditAvatar] = useState(false);
-  const session = useSessionWatch();
+  const session = useSessionWatch(dashboard?.me.loginId);
   const [unusualOpen, setUnusualOpen] = useState(false);
 
   const reload = useCallback(async () => {
@@ -443,7 +454,9 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
 
   // 로그아웃 진행 팝업 (docs/16. 화면.md §1-23) — 진행 표시라 닫을 수 없다(닫기 버튼 · Esc · 배경 클릭 없음). 로그인 화면으로 가면서 사라진다
   const [logoutPopup, setLogoutPopup] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const logout = async () => {
+    setLogoutError(null);
     setLoggingOut(true);
     setProfileOpen(false);
     setSettingsOpen(false);
@@ -451,8 +464,14 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
     const shown = Date.now();
     try {
       await post('/api/auth/logout');
-    } catch {
-      // 이미 끊긴 세션이어도 로그인 화면으로 간다
+    } catch (e) {
+      // 이미 끊긴 세션이면 로그인 화면으로 간다. 그 밖의 실패는 세션이 살아 있을 수 있어, 로그아웃된 것처럼 보이지 않게 알린다
+      if (!isRedirected(e)) {
+        setLogoutPopup(false);
+        setLoggingOut(false);
+        setLogoutError(messageOf(e));
+        return;
+      }
     }
     // 너무 빨리 끝나면 팝업이 깜빡이고 사라져 무엇이 떴는지 알 수 없다 — 잠깐은 보여 준다
     const left = LOGOUT_POPUP_MIN_MS - (Date.now() - shown);
@@ -759,6 +778,16 @@ export function AppShell({ children, overlay }: { children: ReactNode; overlay?:
           <p role="status">로그아웃하고 있습니다. 잠시만 기다려 주세요.</p>
         </div>
       </Popup>
+      <ConfirmDialog
+        open={logoutError !== null}
+        title="로그아웃하지 못했습니다"
+        confirmText="다시 시도"
+        cancelText="닫기"
+        onConfirm={() => void logout()}
+        onCancel={() => setLogoutError(null)}
+      >
+        {`${logoutError ?? ''} 아직 로그인되어 있습니다. 자리를 비우기 전에 다시 시도하세요.`}
+      </ConfirmDialog>
       {/* 미사용 연장 — 연장하거나 시간이 다 될 때까지 떠 있다. 닫으면 곧바로 다시 뜨므로 닫기 버튼 · Esc 를 두지 않는다 */}
       <Popup
         opened={session.popup === 'extend'}

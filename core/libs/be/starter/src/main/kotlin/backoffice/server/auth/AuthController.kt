@@ -237,6 +237,8 @@ class AuthController(
         val remaining: Long,
         val absoluteRemaining: Long,
         val ended: Ended?,
+        /** 이 세션의 로그인 ID — 다른 탭에서 사람이 바뀐 것을 화면이 알아챈다 */
+        val loginId: String? = null,
     ) {
         data class Ended(
             val reason: String,
@@ -254,7 +256,7 @@ class AuthController(
         return when (val s = ctx.session) {
             is RequestContext.SessionState.Valid -> {
                 val (rem, abs) = sessions.remaining(s.session.idHash) ?: (0L to 0L)
-                SessionStatus(true, rem, abs, null)
+                SessionStatus(true, rem, abs, null, s.session.loginId)
             }
 
             is RequestContext.SessionState.Ended -> {
@@ -273,7 +275,7 @@ class AuthController(
     fun extend(req: HttpServletRequest): SessionStatus {
         val s = RequestContext.of(req).sessionInfo ?: throw ApiException.denied()
         val (rem, abs) = sessions.remaining(s.idHash) ?: (0L to 0L)
-        return SessionStatus(true, rem, abs, null)
+        return SessionStatus(true, rem, abs, null, s.loginId)
     }
 
     companion object {

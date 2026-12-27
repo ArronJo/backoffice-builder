@@ -161,10 +161,10 @@ export function Combobox({
       const d = e.key === 'ArrowDown' ? 1 : -1;
       setActive((a) => (a + d + shown.length) % Math.max(shown.length, 1));
     } else if (e.key === 'Enter' && open) {
-      const o = shown.at(active);
-      if (!o) return;
+      // 맞는 항목이 없어도 양식을 제출하지 않는다 — 고르지 않은 채(나라 전체 등) 저장되지 않게
       e.preventDefault();
-      pick(o);
+      const o = shown.at(active);
+      if (o) pick(o);
     }
   };
   const onBlur = () => {

@@ -139,10 +139,58 @@ object Boms {
         return (if (bad.isEmpty() && verdict(p) == Verdict.WEAK_COPYLEFT) names.filter(::weakCopyleft) else bad).distinct()
     }
 
-    /** 고를 수 있는 라이선스 — 표현식은 OR 로 가르고, 목록은 각각을 하나의 선택지로 본다 */
+    /** 고를 수 있는 라이선스 — 표현식은 괄호까지 풀어 선택지로 가르고, 목록은 각각을 하나의 선택지로 본다 */
     private fun choices(p: Package): List<String> =
-        p.expression?.split(Regex("\\s+OR\\s+", RegexOption.IGNORE_CASE))
+        p.expression?.let { Expression(it).choices() }
             ?: p.licenses.map { listOfNotNull(it.id, it.name).joinToString(" ") }
+
+    /**
+     * SPDX 표현식을 선택지로 푼다 — 선택지마다 함께 지켜야 하는 라이선스를 ` AND ` 로 잇는다. AND 가 OR 보다 먼저 묶인다 (SPDX 부속서).
+     * 괄호를 보지 않고 OR 로만 가르면 `(MIT OR Apache-2.0) AND GPL-3.0-only` 가 `(MIT` 를 고를 수 있는 것으로 보여 통과한다.
+     * 괄호가 맞지 않거나 선택지가 [MAX_CHOICES] 를 넘으면 모두 지켜야 하는 것 하나로 본다
+     */
+    private class Expression(
+        private val text: String,
+    ) {
+        private val tokens = Regex("""[()]|[^\s()]+""").findAll(text).map { it.value }.toList()
+        private var at = 0
+
+        fun choices(): List<String> = or()?.takeIf { at == tokens.size } ?: listOf(text.replace(Regex("\\s+OR\\s+", RegexOption.IGNORE_CASE), " AND "))
+
+        private fun next(word: String) = tokens.getOrNull(at).equals(word, ignoreCase = true)
+
+        private fun or(): List<String>? {
+            var all = and() ?: return null
+            while (next("OR")) {
+                at++
+                all = all + (and() ?: return null)
+            }
+            return all.takeIf { it.size <= MAX_CHOICES }
+        }
+
+        private fun and(): List<String>? {
+            var all = atom() ?: return null
+            while (next("AND")) {
+                at++
+                val right = atom() ?: return null
+                if (all.size * right.size > MAX_CHOICES) return null
+                all = all.flatMap { a -> right.map { "$a AND $it" } }
+            }
+            return all
+        }
+
+        private fun atom(): List<String>? {
+            if (next("(")) {
+                at++
+                return or()?.takeIf { next(")") }?.also { at++ }
+            }
+            val from = at
+            while (at < tokens.size && listOf("(", ")", "AND", "OR").none(::next)) at++
+            return if (at == from) null else listOf(tokens.subList(from, at).joinToString(" "))
+        }
+    }
+
+    private const val MAX_CHOICES = 256
 
     private fun hasCopyleft(choice: String) = choice.split(Regex("\\s+(AND|WITH)\\s+", RegexOption.IGNORE_CASE)).any(::copyleft)
 

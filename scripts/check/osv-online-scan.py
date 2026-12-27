@@ -17,10 +17,15 @@ def post(url, body):
 def get(url): return json.loads(subprocess.run(['curl','-s',url],capture_output=True,text=True).stdout)
 res = []
 for i in range(0, len(pk), 500):
-    chunk = pk[i:i+500]
-    r = post('https://api.osv.dev/v1/querybatch', {'queries':[{'package':{'purl':p[4]}} for p in chunk]})
-    for p, q in zip(chunk, r['results']):
-        for v in q.get('vulns', []): res.append((p, v['id']))
+    # 결과가 많으면 나눠서 온다 — next_page_token 이 있는 것은 이어서 묻는다. 안 그러면 뒤쪽 취약점이 조용히 빠진다
+    ask = [(p, None) for p in pk[i:i+500]]
+    while ask:
+        r = post('https://api.osv.dev/v1/querybatch', {'queries':[{'package':{'purl':p[4]}, **({'page_token':t} if t else {})} for p, t in ask]})
+        more = []
+        for (p, _), q in zip(ask, r['results'], strict=True):
+            for v in q.get('vulns', []): res.append((p, v['id']))
+            if q.get('next_page_token'): more.append((p, q['next_page_token']))
+        ask = more
 details = {}
 for _, vid in res:
     if vid not in details: details[vid] = get(f'https://api.osv.dev/v1/vulns/{vid}')

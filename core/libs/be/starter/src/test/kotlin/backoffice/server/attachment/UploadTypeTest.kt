@@ -659,9 +659,80 @@ class UploadTypeTest {
             h.write(byteArrayOf(0, 0, 0))
             return sevenZFile(h.toByteArray(), 0)
         }
-        val half = SevenZHeader.MAX_COUNT / 2
-        assertDoesNotThrow { SevenZHeader.check(coders(half, SevenZHeader.MAX_COUNT - half)) }
-        assertThrows<IOException> { SevenZHeader.check(coders(half, SevenZHeader.MAX_COUNT - half + 1)) }
-        assertTrue("압축 파일을 읽을 수 없습니다" in rejected("a.7z", coders(SevenZHeader.MAX_COUNT, 1)))
+        val full = IntArray(SevenZHeader.MAX_COUNT / 50) { 50 }
+        assertDoesNotThrow { SevenZHeader.check(coders(*full)) }
+        assertThrows<IOException> { SevenZHeader.check(coders(*full, 1)) }
+        assertTrue("압축 파일을 읽을 수 없습니다" in rejected("a.7z", coders(*full, 1)))
+        // 폴더 하나의 단계 수
+        assertDoesNotThrow { SevenZHeader.check(coders(SevenZHeader.MAX_FOLDER_STREAMS)) }
+        assertThrows<IOException> { SevenZHeader.check(coders(SevenZHeader.MAX_FOLDER_STREAMS + 1)) }
+    }
+
+    // ---- 7z — 라이브러리 · 7-Zip 과 다르게 읽히는 머리글 (소스 검수 2026-12-27) ----
+
+    private fun bytes(vararg v: Int) = ByteArray(v.size) { v[it].toByte() }
+
+    /** 이름 목록 속성의 내용 — 바깥 표시 0 + UTF-16LE 이름들 */
+    private fun nameList(vararg n: String) = n.fold(byteArrayOf(0)) { a, b -> a + b.toByteArray(Charsets.UTF_16LE) + bytes(0, 0) }
+
+    /** 빈 항목 하나 [name] 의 평문 머리글 7z. [more] 는 이름 뒤에 붙는 속성 */
+    private fun oneEntry(
+        name: String,
+        more: ByteArray,
+    ): ByteArray {
+        val names = nameList(name)
+        return sevenZFile(bytes(0x01, 0x05, 1, 0x0E, 1, 0x80, 0x11) + num(names.size.toLong()) + names + more + bytes(0, 0), 0)
+    }
+
+    @Test
+    fun `7z — 7-Zip 에만 보이는 이름 목록을 숨기면 거절한다`() {
+        val unreadable = "압축 파일을 읽을 수 없습니다"
+        assertEquals("application/x-7z-compressed", ok("a.7z", oneEntry("a.txt", ByteArray(0))).mime)
+        // 80 11 — Commons Compress 는 모르는 속성 0x80(크기 17), 7-Zip 은 이름 목록. 7-Zip 26 은 run.exe 로 푼다
+        val hidden = oneEntry("a.txt", bytes(0x80, 0x11, 17) + nameList("run.exe"))
+        assertEquals(listOf("a.txt"), commonsNames(hidden))
+        assertTrue(unreadable in rejected("a.7z", hidden))
+        // 이름 목록이 두 번 · 속성이 적힌 크기에서 끝나지 않음
+        assertTrue(unreadable in rejected("a.7z", oneEntry("a.txt", bytes(0x11, 13) + nameList("b.txt"))))
+        assertTrue(unreadable in rejected("a.7z", oneEntry("a.txt", bytes(0x15, 5, 1, 0, 0x20, 0, 0, 0))))
+    }
+
+    @Test
+    fun `7z — AES 식별자 앞에 0 을 붙여도 암호가 걸린 것으로 거절한다`() {
+        for (id in listOf(bytes(6, 0xF1, 7, 1), bytes(0, 6, 0xF1, 7, 1), bytes(0, 0, 0, 6, 0xF1, 7, 1))) {
+            val streams = bytes(0x01, 0x04, 0x07, 0x0B, 1, 0, 1, id.size) + id + bytes(0x0C, 0, 0, 0, 0)
+            assertTrue("암호가 걸린" in rejected("a.7z", sevenZFile(streams, 0)))
+        }
+    }
+
+    @Test
+    fun `7z — 폴더 하나에 입출력이 많으면 연결을 찾기 전에 거절한다`() {
+        val n = 100_000
+        val h = ByteArrayOutputStream()
+        h.write(bytes(0x01, 0x04, 0x07, 0x0B, 1, 0, 1, 0x11, 0))
+        repeat(2) { h.write(num(n.toLong())) }
+        for (i in 0 until n - 1L) {
+            h.write(num(i))
+            h.write(num(i + 1))
+        }
+        h.write(0x0C)
+        h.write(ByteArray(n))
+        h.write(bytes(0, 0x08, 0, 0, 0x05, 0, 0, 0))
+        assertThrows<IOException> { SevenZHeader.check(sevenZFile(h.toByteArray(), 0)) }
+    }
+
+    @Test
+    fun `7z — 라이브러리가 확인한 자리와 다른 자리를 읽게 하는 CRC 개수는 거절한다`() {
+        // 폴더 8개(하위 묶음 2개씩, CRC 없음) + 8개(1개씩, CRC 있음) — 확인할 때 24개, 읽을 때 16개로 센다. 그 틈 32바이트에 2GB 이름 목록을 둔다
+        val h = ByteArrayOutputStream()
+        h.write(bytes(0x01, 0x04, 0x07, 0x0B, 16, 0))
+        repeat(16) { h.write(bytes(1, 1, 0)) }
+        h.write(0x0C)
+        h.write(ByteArray(16))
+        h.write(bytes(0x0A, 0, 0, 0xFF) + ByteArray(32) + bytes(0))
+        h.write(bytes(0x08, 0x0D) + ByteArray(8) { 2 } + ByteArray(8) { 1 } + bytes(0x09) + ByteArray(8) + bytes(0x0A, 1) + ByteArray(64))
+        h.write((bytes(0, 0, 0x05, 1, 0x11) + num(0x7FFFFFF0L)).copyOf(32))
+        h.write(bytes(0, 0, 0x05, 0, 0, 0))
+        assertThrows<IOException> { SevenZHeader.check(sevenZFile(h.toByteArray(), 0)) }
     }
 }

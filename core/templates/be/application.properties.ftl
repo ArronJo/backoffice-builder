@@ -23,7 +23,7 @@ backoffice.access.trusted-proxies=
 # SQLite 파일 하나 (docs/13. 기술 스택.md §2-1)
 backoffice.db.path=data/backoffice.db
 # IP 위치 DB — 분기마다 새 판 (docs/06. 사용자 관리.md §4-8)
-backoffice.geo.db=../data/ip-geo.db
+backoffice.geo.db=data/ip-geo.db
 # 도움말 화면의 SBOM · CBOM — owner 이상만 본다. 빌드가 만든 파일 (docs/19. 산출물 경로.md · docs/16. 화면.md §1-8 · §1-24)
 backoffice.boms.be-sbom=be/build/reports/cyclonedx/bom.json
 backoffice.boms.fe-sbom=fe/fe.cdx.json

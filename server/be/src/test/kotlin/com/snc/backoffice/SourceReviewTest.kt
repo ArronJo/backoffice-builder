@@ -12,6 +12,7 @@ import backoffice.server.auth.Role
 import backoffice.server.cli.UnlockPrimaryOwner
 import backoffice.server.web.ApiCatalog
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -87,6 +88,18 @@ class SourceReviewTest {
     @Autowired lateinit var worker: ChainWorker
 
     @Autowired lateinit var catalog: ApiCatalog
+
+    @Test
+    fun `세션 상태 — 지금 로그인한 ID 를 알려, 다른 탭의 화면이 사람이 바뀐 것을 알아챈다`() {
+        val b = who("tabfirst", Role.USER)
+        assertEquals("tabfirst", b.post("/api/session/status").body["loginId"].asString())
+        // 같은 브라우저에서 로그아웃하고 다른 사람이 로그인 — 쿠키는 탭이 함께 쓴다
+        assertEquals(200, b.post("/api/auth/logout").status)
+        assertFalse("tabfirst" in b.post("/api/session/status").body.toString())
+        who("tabsecond", Role.USER)
+        assertEquals(200, b.login("tabsecond", PW).status)
+        assertEquals("tabsecond", b.post("/api/session/status").body["loginId"].asString())
+    }
 
     private fun who(
         id: String,

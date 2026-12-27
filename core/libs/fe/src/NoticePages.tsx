@@ -471,6 +471,8 @@ function WriteInner({ scope }: { scope: Scope }) {
   const [preview, setPreview] = useState<string | null>(null);
   const editor = useRef<Editor | null>(null);
   const image = useRef<EditorImageContext>({ path: `${api(scope)}/attachment/image`, number: param });
+  // 이 화면에서 새로 만든 공지 번호 — 주소에 붙인 뒤 다시 받지 않는다. 다시 받으면 그사이 고친 제목 · 기간이 되돌아간다
+  const created = useRef('');
   const onReady = useCallback((e: Editor) => {
     editor.current = e;
   }, []);
@@ -479,7 +481,7 @@ function WriteInner({ scope }: { scope: Scope }) {
   }, []);
 
   useEffect(() => {
-    if (!param) return;
+    if (!param || param === created.current) return;
     void post<Detail>(`${api(scope)}/detail`, { number: param }).then((d) => {
       setKind(d.kind);
       setTitle(d.title);
@@ -493,6 +495,11 @@ function WriteInner({ scope }: { scope: Scope }) {
   }, [scope, param, fail]);
 
   const save = async (status: 'DRAFT' | 'PUBLISHED'): Promise<Detail | null> => {
+    // 고칠 공지를 받기 전에 저장하면 빈 내용이 덮어쓴다
+    if (!editor.current) {
+      setNotice({ intent: 'error', text: '공지 내용을 받지 못했습니다. 화면을 새로 여세요.' });
+      return null;
+    }
     if (!title.trim()) {
       setNotice({ intent: 'error', text: '제목을 입력하세요.' });
       return null;
@@ -511,11 +518,12 @@ function WriteInner({ scope }: { scope: Scope }) {
       popupStart: popupStart || undefined,
       popupEnd: popupEnd || undefined,
       channels: channelValue(channels),
-      content: JSON.stringify(editor.current?.getJSON() ?? JSON.parse(EMPTY_DOC)),
+      content: JSON.stringify(editor.current.getJSON()),
     });
     image.current.number = saved.number;
     if (!number) {
       setNumber(saved.number);
+      created.current = saved.number;
       window.history.replaceState(null, '', `${href(scope)}/write?number=${encodeURIComponent(saved.number)}`);
     }
     return saved;
@@ -623,11 +631,13 @@ function WriteInner({ scope }: { scope: Scope }) {
       </FormSection>
       <Actions>
         <Button href={href(scope)}>취소</Button>
-        <Button onClick={() => setPreview(JSON.stringify(editor.current?.getJSON() ?? JSON.parse(EMPTY_DOC)))}>미리보기</Button>
-        <Button disabled={busy} onClick={() => void submit('DRAFT')}>
+        <Button disabled={!initial} onClick={() => setPreview(JSON.stringify(editor.current?.getJSON() ?? JSON.parse(EMPTY_DOC)))}>
+          미리보기
+        </Button>
+        <Button disabled={busy || !initial} onClick={() => void submit('DRAFT')}>
           임시저장
         </Button>
-        <Button variant="primary" disabled={busy} onClick={() => void submit('PUBLISHED')}>
+        <Button variant="primary" disabled={busy || !initial} onClick={() => void submit('PUBLISHED')}>
           게시
         </Button>
       </Actions>
@@ -752,6 +762,7 @@ export function BlockPage() {
 export function MaintenancePage() {
   const [info, setInfo] = useState<{ title: string; message: string; content?: string } | null>(null);
   const [checked, setChecked] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   const check = useCallback(async () => {
     try {
@@ -774,8 +785,12 @@ export function MaintenancePage() {
   const logout = async () => {
     try {
       await post('/api/auth/logout');
-    } catch {
-      // 세션이 없어도 로그인 화면으로 간다
+    } catch (e) {
+      // 이미 끊긴 세션이면 로그인 화면으로 간다. 그 밖의 실패는 세션이 살아 있을 수 있어 알린다
+      if (!isRedirected(e)) {
+        setLogoutError(`로그아웃하지 못했습니다. ${messageOf(e)}`);
+        return;
+      }
     }
     window.location.assign('/login');
   };
@@ -792,6 +807,7 @@ export function MaintenancePage() {
             <p className="text-body [overflow-wrap:anywhere] whitespace-pre-wrap text-ink">{info?.message}</p>
           )}
         </div>
+        <Notice value={logoutError ? { intent: 'error', text: logoutError } : null} />
         <Actions>
           <Button disabled={!checked} onClick={() => void logout()}>
             로그아웃

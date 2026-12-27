@@ -19,6 +19,7 @@ import java.util.zip.CRC32
  * 그 상한을 걸 수단을 라이브러리가 주지 않아, 같은 순서(readStartHeader → readEncodedHeader → readStreamsInfo ·
  * PackInfo · UnpackInfo · Folder → readHeader 의 sanityCheck)로 머리글을 먼저 읽어 크기 · 개수만 본다.
  * 풀기는 직접 하지 않고 XZ for Java(Commons Compress 가 쓰는 것과 같은 라이브러리)에 맡긴다.
+ * 라이브러리와 다르게 읽을 수 있는 머리글은 받지 않는다 — 검사한 목록과 푸는 프로그램이 보는 목록이 달라지는 틈을 없앤다 (소스 검수 2026-12-27).
  * 교차 검증: `UploadTypeTest` 가 Commons Compress 가 만든 7z 를 이 검사와 `SevenZFile` 둘 다로 읽는다.
  *
  * @throws IOException 위 조건에 맞지 않는다 (읽을 수 없는 압축으로 거절)
@@ -27,6 +28,12 @@ import java.util.zip.CRC32
 internal object SevenZHeader {
     /** 머리글의 개수 칸 상한 — 항목 상한 10,000(`ArchiveScan.MAX_ENTRIES`)보다 넉넉히 */
     const val MAX_COUNT = 100_000
+
+    /**
+     * 폴더 하나의 단계 · 입력 · 출력 수 상한 — 7-Zip 도 폴더 하나에 64개까지만 읽는다.
+     * Commons Compress 는 입출력 연결을 하나씩 처음부터 찾아 수의 제곱만큼 걸린다(100,000개면 29KB 파일이 약 10초)
+     */
+    const val MAX_FOLDER_STREAMS = 64
 
     /** 눌린 머리글을 푼 크기 상한 — 항목 10,000개의 이름 · 시각 · 속성이 들어가는 크기 */
     const val MAX_HEADER_UNPACK = 16 * 1024 * 1024
@@ -63,7 +70,7 @@ internal object SevenZHeader {
         val s = Streams(raw.size)
         streams(h, s)
         val folder = s.folders.singleOrNull() ?: throw IOException("7z")
-        if (folder.coders.any { it.id.contentEquals(AES) }) throw PasswordRequiredException("7z")
+        if (folder.coders.any { it.aes }) throw PasswordRequiredException("7z")
         val coder = folder.coders.singleOrNull() ?: throw IOException("7z")
         need(coder.simple && s.packSizes.size == 1 && folder.unpackSizes.size == 1)
         val unpack = folder.unpackSizes[0]
@@ -113,7 +120,7 @@ internal object SevenZHeader {
             }
         }
 
-    /** sanityCheckAndCollectStatistics — 항목 수까지만 본다. 그 뒤의 BitSet 은 모두 항목 수 이하다 */
+    /** sanityCheckAndCollectStatistics */
     private fun header(
         h: ByteBuffer,
         fileSize: Int,
@@ -128,17 +135,85 @@ internal object SevenZHeader {
             val s = Streams(fileSize)
             streams(h, s)
             // 머리글은 두고 내용만 암호화한 7z — Commons Compress 의 목록에는 암호 여부가 나오지 않는다 (보안 점검 F19)
-            if (s.folders.any { f -> f.coders.any { it.id.contentEquals(AES) } }) throw PasswordRequiredException("7z")
+            if (s.folders.any { f -> f.coders.any { it.aes } }) throw PasswordRequiredException("7z")
             nid = u8(h)
         }
-        if (nid == FILES_INFO) count(h)
+        if (nid == FILES_INFO) {
+            files(h)
+            nid = u8(h)
+        }
+        need(nid == END)
+    }
+
+    /**
+     * sanityCheckFilesInfo — 아는 속성만, 한 번씩, 적힌 크기에서 정확히 끝나는 것만 받는다.
+     * 속성 번호를 Commons Compress 는 1바이트로, 7-Zip 은 여러 바이트 수로 읽는다. `80 11` 을 한쪽은 모르는 속성으로 건너뛰고 다른 쪽은
+     * 이름 목록으로 읽어, 검사한 이름과 다른 이름으로 풀리는 파일을 만들 수 있었다
+     */
+    private fun files(h: ByteBuffer) {
+        val n = count(h)
+        val seen = HashSet<Int>()
+        var empty = -1
+        while (true) {
+            val type = u8(h)
+            if (type == END) return
+            val size = size(h)
+            val end = h.position() + size.toInt()
+            need(type == DUMMY || seen.add(type))
+            when (type) {
+                EMPTY_STREAM -> {
+                    empty = bits(h, n).count { it }
+                }
+
+                EMPTY_FILE, ANTI -> {
+                    need(empty >= 0)
+                    bits(h, empty)
+                }
+
+                NAMES -> {
+                    need(size >= 1 && u8(h) == 0)
+                    skip(h, size - 1)
+                }
+
+                CREATED, ACCESSED, MODIFIED -> {
+                    values(h, n, 8)
+                }
+
+                ATTRIBUTES -> {
+                    values(h, n, 4)
+                }
+
+                DUMMY -> {
+                    skip(h, size)
+                }
+
+                else -> {
+                    throw IOException("7z")
+                }
+            }
+            need(h.position() == end)
+        }
+    }
+
+    /** 항목마다의 값(시각 · 속성) — 있음 표시, 바깥 표시 0, 값 */
+    private fun values(
+        h: ByteBuffer,
+        n: Int,
+        width: Long,
+    ) {
+        val defined = allOrBits(h, n).count { it }
+        need(u8(h) == 0)
+        skip(h, width * defined)
     }
 
     private class Coder(
         val id: ByteArray,
         val simple: Boolean,
         val props: ByteArray?,
-    )
+    ) {
+        /** 7-Zip 은 식별자를 수로 읽는다 — 앞에 0 을 붙인 `00 06 F1 07 01` 도 AES 다 */
+        val aes = id.dropWhile { it == 0.toByte() }.toByteArray().contentEquals(AES)
+    }
 
     private class Folder(
         val coders: List<Coder>,
@@ -233,13 +308,13 @@ internal object SevenZHeader {
         need(nid == END)
     }
 
-    /** sanityCheckFolder — 단계 수(폴더 전체 합계 포함) · 입출력 수를 [MAX_COUNT] 로 묶는다 */
+    /** sanityCheckFolder — 단계 · 입출력 수를 폴더마다 [MAX_FOLDER_STREAMS], 전체 합계를 [MAX_COUNT] 로 묶는다 */
     private fun folder(
         h: ByteBuffer,
         s: Streams,
     ): Folder {
         val n = count(h)
-        need(n > 0)
+        need(n in 1..MAX_FOLDER_STREAMS)
         // 입출력 0개짜리 단계는 입출력 합계에 잡히지 않으므로 단계 수 합계를 단계 객체를 만들기 전에 묶는다
         s.coders += n
         need(s.coders <= MAX_COUNT)
@@ -261,7 +336,7 @@ internal object SevenZHeader {
                 val props = if (bits and HAS_PROPS != 0) ByteArray(size(h).toInt()).also { get(h, it) } else null
                 Coder(id, simple, props)
             }
-        need(ins <= MAX_COUNT && outs in 1..MAX_COUNT)
+        need(ins <= MAX_FOLDER_STREAMS && outs in 1..MAX_FOLDER_STREAMS)
         s.inStreams += ins
         s.outStreams += outs
         need(s.inStreams <= MAX_COUNT && s.outStreams <= MAX_COUNT)
@@ -276,7 +351,11 @@ internal object SevenZHeader {
         return Folder(coders, outs.toInt())
     }
 
-    /** sanityCheckSubStreamsInfo — 같은 순서 · 같은 CRC 개수 계산(짧은 평가 포함) */
+    /**
+     * sanityCheckSubStreamsInfo — Commons Compress 는 CRC 개수를 확인할 때(sanityCheckSubStreamsInfo)와 읽을 때(readSubStreamsInfo) 다르게 센다.
+     * 확인할 때는 하위 묶음이 1개인 폴더에서만 폴더 번호를 올린다. 두 값이 다르면 확인한 자리와 다른 자리를 읽어, 확인하지 않은 크기만큼
+     * 메모리를 잡는다(271바이트 파일이 2GB). 그래서 두 값이 같은 것만 받는다
+     */
     private fun subStreams(
         h: ByteBuffer,
         s: Streams,
@@ -301,7 +380,12 @@ internal object SevenZHeader {
             digests = s.folders.count { !it.hasCrc }
         } else {
             var i = 0
-            for (k in per) if (k != 1 || !s.folders[i++].hasCrc) digests += k
+            var checked = 0
+            per.forEachIndexed { at, k ->
+                if (k != 1 || !s.folders[at].hasCrc) digests += k
+                if (k != 1 || !s.folders[i++].hasCrc) checked += k
+            }
+            need(digests == checked)
         }
         if (nid == CRC) {
             skip(h, 4L * allOrBits(h, digests).count { it })
@@ -316,6 +400,14 @@ internal object SevenZHeader {
         n: Int,
     ): BooleanArray {
         if (u8(h) != 0) return BooleanArray(n) { true }
+        return bits(h, n)
+    }
+
+    /** readBits */
+    private fun bits(
+        h: ByteBuffer,
+        n: Int,
+    ): BooleanArray {
         var cache = 0
         return BooleanArray(n) { i ->
             if (i % 8 == 0) cache = u8(h)
@@ -408,5 +500,14 @@ internal object SevenZHeader {
     private const val FOLDER = 0x0B
     private const val CODERS_UNPACK_SIZE = 0x0C
     private const val NUM_UNPACK_STREAM = 0x0D
+    private const val EMPTY_STREAM = 0x0E
+    private const val EMPTY_FILE = 0x0F
+    private const val ANTI = 0x10
+    private const val NAMES = 0x11
+    private const val CREATED = 0x12
+    private const val ACCESSED = 0x13
+    private const val MODIFIED = 0x14
+    private const val ATTRIBUTES = 0x15
     private const val ENCODED_HEADER = 0x17
+    private const val DUMMY = 0x19
 }

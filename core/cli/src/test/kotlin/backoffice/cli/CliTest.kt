@@ -226,6 +226,36 @@ class CliTest {
     }
 
     @Test
+    fun `라이선스 판정 — 표현식의 괄호를 풀어, 함께 지켜야 하는 GPL 을 놓치지 않는다`() {
+        fun verdict(e: String) = Boms.verdict(Boms.Package("BE", "a:x", "1", emptyList(), e))
+        for (e in listOf(
+            "(MIT OR Apache-2.0) AND GPL-3.0-only",
+            "GPL-3.0-only AND (MIT OR Apache-2.0)",
+            "MIT AND (GPL-2.0-only OR AGPL-3.0-only)",
+            "(MIT OR (Apache-2.0 AND BSD-3-Clause)) and gpl-2.0-only",
+            // 괄호가 맞지 않으면 모두 지켜야 하는 것으로 본다
+            "(MIT OR GPL-3.0-only",
+        )) {
+            assertEquals(Boms.Verdict.FORBIDDEN, verdict(e), e)
+        }
+        assertEquals(Boms.Verdict.COPYLEFT_CHOICE, verdict("MIT OR GPL-3.0-only AND BSD-3-Clause"))
+        assertEquals(Boms.Verdict.COPYLEFT_CHOICE, verdict("(EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0) AND MIT"))
+        assertEquals(Boms.Verdict.OK, verdict("MIT AND ISC AND BSD-3-Clause"))
+        assertEquals(Boms.Verdict.OK, verdict("(MIT OR Apache-2.0) AND Zlib"))
+        assertEquals(Boms.Verdict.WEAK_COPYLEFT, verdict("EPL-2.0 OR LGPL-2.1-only"))
+    }
+
+    @Test
+    fun `새 업무 저장소는 비밀값 · 첨부 폴더를 Git 에 넣지 않고, IP 위치 DB 를 저장소 안에서 읽는다`() {
+        val templates = Generator::class.java.classLoader
+
+        fun text(name: String) = templates.getResourceAsStream("backoffice/templates/$name")!!.use { String(it.readAllBytes()) }
+        val ignored = text("root/gitignore.ftl").lines()
+        for (dir in listOf("keys/", "data/", "backups/", "uploads/", "logs/")) assertTrue(dir in ignored, dir)
+        assertTrue("backoffice.geo.db=data/ip-geo.db" in text("be/application.properties.ftl").lines())
+    }
+
+    @Test
     fun `오픈소스 고지 — base64 로 담긴 라이선스 원문을 글로 풀어 쓴다`() {
         val f = dir.resolve("bom.json")
         val text =

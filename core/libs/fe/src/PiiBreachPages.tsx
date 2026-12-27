@@ -617,6 +617,8 @@ function WriteInner() {
     if (!isRedirected(e)) setNotice({ intent: 'error', text: messageOf(e) });
   }, []);
   const published = loaded !== null && loaded.status === 'PUBLISHED';
+  /** 고칠 공지를 다 받았나 — 받기 전에 저장하면 빈 내용이 덮어쓴다 */
+  const ready = initial !== null;
   const doc = (k: DocKey) => JSON.stringify(editors.current.get(k)?.getJSON() ?? JSON.parse(EMPTY_DOC));
 
   useEffect(() => {
@@ -637,6 +639,7 @@ function WriteInner() {
   }, [number, fail]);
 
   const save = async () => {
+    if (!ready) return;
     setBusy(true);
     setNotice(null);
     try {
@@ -694,10 +697,11 @@ function WriteInner() {
       <Section id="breach-content" title={kind === 'CLEARED' ? '내용' : '알릴 사항'}>
         <ol className="flex flex-col gap-6">
           {initial &&
-            shown.map((s, i) => (
-              <li key={s.key} className="grid grid-cols-[2rem_1fr] gap-x-2">
+            // 종류에 없는 칸도 지우지 않고 숨긴다 — 종류를 바꿨다 되돌려도 쓴 글이 남는다
+            SECTIONS.map((s) => (
+              <li key={s.key} className={shown.includes(s) ? 'grid grid-cols-[2rem_1fr] gap-x-2' : 'hidden'}>
                 <span aria-hidden="true" className="pt-px font-mono text-caption text-subtle tabular-nums">
-                  {String(i + 1).padStart(2, '0')}
+                  {String(shown.indexOf(s) + 1).padStart(2, '0')}
                 </span>
                 <FieldFrame label={s.law ? `${s.label} (${s.law})` : s.label} description={s.hint} required={s.need.includes(kind)}>
                   <NoticeEditor
@@ -767,6 +771,7 @@ function WriteInner() {
       <div className="flex flex-wrap justify-end gap-2">
         <Button href={number ? `${HREF}/view?number=${encodeURIComponent(number)}` : HREF}>취소</Button>
         <Button
+          disabled={!ready}
           onClick={() =>
             setPreview({
               kind,
@@ -787,7 +792,7 @@ function WriteInner() {
         >
           미리보기
         </Button>
-        <Button variant="primary" disabled={busy} loading={busy} onClick={() => void save()}>
+        <Button variant="primary" disabled={busy || !ready} loading={busy} onClick={() => void save()}>
           {published ? '저장' : '임시저장'}
         </Button>
       </div>
@@ -1031,6 +1036,8 @@ function SubjectsPanel({ breach, onChanged }: { breach: Detail; onChanged: () =>
   const [memberNo, setMemberNo] = useState('');
   const [data, setData] = useState<PageOf<Subject> | null>(null);
   const [revealed, setRevealed] = useState(false);
+  // 원문을 보여 주는 중인가 — 다시 받지 못해도 원문은 화면에서 지운다
+  const raw = useRef(false);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
@@ -1050,6 +1057,8 @@ function SubjectsPanel({ breach, onChanged }: { breach: Detail; onChanged: () =>
     async (q: SubjectQuery) => {
       setQuery(q);
       setSelected([]);
+      if (raw.current) setData(null);
+      raw.current = false;
       setRevealed(false);
       try {
         setData(await post<PageOf<Subject>>(`${API}/subject/list`, undefined, { raw: body(q) }));
@@ -1146,6 +1155,7 @@ function SubjectsPanel({ breach, onChanged }: { breach: Detail; onChanged: () =>
               query: body(query),
               apply: (json) => {
                 setData(json as PageOf<Subject>);
+                raw.current = true;
                 setRevealed(true);
               },
             })
@@ -1347,6 +1357,13 @@ function parseRoster(text: string): { memberNo: string; name?: string; phone?: s
     items: col('유출항목', '유출 항목', 'items'),
   };
   if (at.memberNo < 0) throw new Error('머리글에 회원번호 칸이 없습니다.');
+  // 모르는 머리글을 넘기면 그 칸이 통째로 빠진다 — 유출항목이 빠지면 모든 항목이 유출된 것으로 등록된다
+  const unknown = lines[0].map((h) => h.trim()).filter((h, i) => h !== '' && !Object.values(at).includes(i));
+  if (unknown.length > 0) {
+    throw new Error(
+      `머리글을 알 수 없습니다: ${unknown.join(', ')}. 쓸 수 있는 머리글은 회원번호, 이름, 휴대폰, 이메일, 유출항목입니다. 이름을 고치거나 그 칸을 지우고 다시 올리세요.`,
+    );
+  }
   const get = (r: string[], i: number) => (i >= 0 ? (r.at(i) ?? '').trim() : '');
   return lines.slice(1).map((r) => ({
     memberNo: get(r, at.memberNo),
@@ -1480,6 +1497,8 @@ function SubjectInner() {
   const id = useSearchParams().get('id') ?? '';
   const [s, setS] = useState<SubjectDetail | null>(null);
   const [revealed, setRevealed] = useState(false);
+  // 원문을 보여 주는 중인가 — 다시 받지 못해도 원문은 화면에서 지운다
+  const raw = useRef(false);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [notifying, setNotifying] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -1489,6 +1508,8 @@ function SubjectInner() {
     if (!isRedirected(e)) setNotice({ intent: 'error', text: e instanceof ApiError && e.code === 'NOT_FOUND' ? '대상자를 찾을 수 없습니다.' : messageOf(e) });
   }, []);
   const load = useCallback(() => {
+    if (raw.current) setS(null);
+    raw.current = false;
     setRevealed(false);
     void post<SubjectDetail>(`${API}/subject/detail`, { id }).then(setS, fail);
   }, [id, fail]);
@@ -1527,6 +1548,7 @@ function SubjectInner() {
                     query: toJson({ id }),
                     apply: (json) => {
                       setS(json as SubjectDetail);
+                      raw.current = true;
                       setRevealed(true);
                     },
                   })

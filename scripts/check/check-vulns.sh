@@ -51,9 +51,17 @@ if [ -n "${OSV_EXCEPTIONS:-}" ]; then
   awk -v t="$today" 'NF>=3 && $1 !~ /^#/ && $2 >= t {print $1}' "$OSV_EXCEPTIONS" >"$allowed"
 fi
 
-# 3. CVSS 7.0 이상 (§3-2) — 그룹마다 가장 높은 점수
-jq -r '[.results[]?.packages[]? | .package as $p | .groups[]? | select((.max_severity // "0") | tonumber >= 7.0) | "\(.ids[0]) \(.max_severity) \($p.ecosystem)/\($p.name)@\($p.version) \(.aliases // [] | join(","))"] | .[]' "$work/osv.json" >"$work/high"
-grep -v -F -f "$allowed" "$work/high" >"$work/high.left" || true
+# 3. CVSS 7.0 이상 (§3-2) — 그룹마다 가장 높은 점수. 점수가 없는 것(악성 패키지 MAL- 등)은 높은지 알 수 없으므로 함께 막는다
+#    예외는 그룹의 ID · 별칭과 글자 그대로 같을 때만 — 부분 일치로 보면 CVE-2026-123 예외가 CVE-2026-1234 까지 넘긴다
+high='def score: (.max_severity // "") | if . == "" then null else tonumber end;
+  ($allowed | split("\n") | map(select(. != ""))) as $ok
+  | .results[]?.packages[]? | .package as $p | .groups[]?
+  | select(score == null or score >= 7.0)
+  | ((.ids // []) + (.aliases // []) | unique) as $ids
+  | select($all or ($ids | any(. as $id | $ok | index($id)) | not))
+  | "\(.ids[0]) \(score // "점수 없음") \($p.ecosystem)/\($p.name)@\($p.version) \($ids | join(","))"'
+jq -r --arg allowed "$(cat "$allowed")" --argjson all true "$high" "$work/osv.json" >"$work/high"
+jq -r --arg allowed "$(cat "$allowed")" --argjson all false "$high" "$work/osv.json" >"$work/high.left"
 
 # 4. KEV — 점수와 상관없이 실패, 예외 없음 (§3-6 · §3-12)
 jq -r '[.results[]?.packages[]?.vulnerabilities[]? | (.aliases // [])[], .id] | map(select(startswith("CVE-"))) | unique | .[]' "$work/osv.json" | sort -u >"$work/cves"
@@ -61,9 +69,9 @@ jq -r '.vulnerabilities[].cveID' "$kev" | sort -u >"$work/kev"
 comm -12 "$work/cves" "$work/kev" >"$work/in-kev"
 
 total=$(jq '[.results[]?.packages[]?.vulnerabilities[]?] | length' "$work/osv.json")
-echo "검사한 SBOM $#개 — 알려진 취약점 ${total}건, CVSS 7.0 이상 $(wc -l <"$work/high" | tr -d ' ')건(예외 뺀 뒤 $(wc -l <"$work/high.left" | tr -d ' ')건), KEV $(wc -l <"$work/in-kev" | tr -d ' ')건"
+echo "검사한 SBOM $#개 — 알려진 취약점 ${total}건, CVSS 7.0 이상 · 점수 없음 $(wc -l <"$work/high" | tr -d ' ')건(예외 뺀 뒤 $(wc -l <"$work/high.left" | tr -d ' ')건), KEV $(wc -l <"$work/in-kev" | tr -d ' ')건"
 fail=0
-if [ -s "$work/high.left" ]; then echo "실패: CVSS 7.0 이상" >&2; cat "$work/high.left" >&2; fail=1; fi
+if [ -s "$work/high.left" ]; then echo "실패: CVSS 7.0 이상 또는 점수 없음" >&2; cat "$work/high.left" >&2; fail=1; fi
 if [ -s "$work/in-kev" ]; then echo "실패: 실제 공격에 쓰이는 취약점(KEV)" >&2; cat "$work/in-kev" >&2; fail=1; fi
 [ $fail -eq 0 ] && echo "취약점 검사 통과"
 exit $fail

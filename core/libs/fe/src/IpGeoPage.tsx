@@ -179,7 +179,8 @@ export function IpGeoPage() {
       try {
         const s = await post<LoadStatus>('/api/ip-geo/load/status');
         setStatus(s);
-        if (s.state === 'UPLOADING' || s.state === 'LOADING') watch();
+        // 올리는 중(UPLOADING)은 따라보지 않는다 — 올리다 만 것이면 끝나지 않아, 1초마다 부르는 요청이 세션을 계속 늘린다
+        if (s.state === 'LOADING') watch();
       } catch {
         // 상태를 못 읽어도 화면은 그대로 쓴다
       }

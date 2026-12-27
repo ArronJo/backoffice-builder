@@ -231,6 +231,13 @@ export function CrudScreen({ spec }: { spec: ScreenSpec }) {
     [base, fail, searchBody],
   );
 
+  /** 다시 가리기 — 가린 목록을 받지 못해도 원문은 화면에서 지운다 */
+  const mask = () => {
+    setData(null);
+    setRevealed(false);
+    void load(page, size, applied);
+  };
+
   const listAllowed = can('list');
   useEffect(() => {
     if (listAllowed) void load(1, '10', new Map());
@@ -364,7 +371,7 @@ export function CrudScreen({ spec }: { spec: ScreenSpec }) {
             </Button>
           )}
           {revealed && (
-            <Button leftIcon={<EyeOff20Regular aria-hidden="true" />} onClick={() => void load(page, size, applied)}>
+            <Button leftIcon={<EyeOff20Regular aria-hidden="true" />} onClick={mask}>
               다시 가리기
             </Button>
           )}
@@ -1205,6 +1212,14 @@ export function RevealDialog({ request, onClose, onNeedAccess }: { request: Reve
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState<NoticeValue>(null);
   const [busy, setBusy] = useState(false);
+  // 기다리는 동안 팝업을 닫으면 늦게 온 원문을 버린다 — 닫은 상세가 원문으로 다시 열리지 않게
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1218,9 +1233,13 @@ export function RevealDialog({ request, onClose, onNeedAccess }: { request: Reve
       const sealed = await sealFor('/api/pii/auth', { password });
       setPassword('');
       const { token } = await post<{ token: string }>('/api/pii/auth', { api: request.api, query: request.query, sealed });
-      request.apply(await post<unknown>(request.api, undefined, { raw: request.query, headers: { 'Pii-Reveal': token } }));
+      if (!open.current) return;
+      const json = await post<unknown>(request.api, undefined, { raw: request.query, headers: { 'Pii-Reveal': token } });
+      if (!open.current) return;
+      request.apply(json);
       onClose();
     } catch (err) {
+      if (!open.current) return;
       setPassword('');
       if (err instanceof ApiError && (err.code === 'PII_ACCESS_REQUIRED' || err.code === 'PII_ACCESS_EXPIRED')) onNeedAccess('PII_VIEW', err.message);
       else if (!isRedirected(err)) setNotice({ intent: 'error', text: messageOf(err) });

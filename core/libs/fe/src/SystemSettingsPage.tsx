@@ -573,20 +573,38 @@ function BlockForm({ policy, onAdd }: { policy: Policy; onAdd: (body: Record<str
   const [region, setRegion] = useState('');
   const [memo, setMemo] = useState('');
   const [busy, setBusy] = useState(false);
+  // 지역을 고르지 않으면 나라 전체가 막힌다 — 지역을 치기만 하고 고르지 않은 때도 그렇다. 한 번 더 확인한다
+  const [confirming, setConfirming] = useState(false);
+  const [regionError, setRegionError] = useState(false);
   useEffect(() => {
+    let alive = true;
     setRegion('');
     setRegions([]);
+    setRegionError(false);
     if (!country) return;
-    void post<string[]>('/api/ip-policy/regions', { country })
-      .then(setRegions)
-      .catch(() => setRegions([]));
+    void post<string[]>('/api/ip-policy/regions', { country }).then(
+      (r) => {
+        if (alive) setRegions(r);
+      },
+      () => {
+        if (alive) setRegionError(true);
+      },
+    );
+    return () => {
+      alive = false;
+    };
   }, [country]);
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (target === 'GEO' && country && !region) setConfirming(true);
+    else void add();
+  };
+  const add = async () => {
     setBusy(true);
     const done = target === 'IP' ? `${entry.trim()} 을(를) 차단에 더했습니다.` : `${country ? countryName(country) : ''} · ${region || '나라 전체'} 을(를) 차단에 더했습니다.`;
     const ok = await onAdd({ kind: 'BLOCK', target, entry, country, region, memo }, done);
     setBusy(false);
+    setConfirming(false);
     if (ok) {
       setEntry('');
       setCountry('');
@@ -594,53 +612,59 @@ function BlockForm({ policy, onAdd }: { policy: Policy; onAdd: (body: Record<str
     }
   };
   return (
-    <FilterBar onSubmit={(e) => void submit(e)} noValidate label="차단 더하기">
-      <SegmentedControl<'IP' | 'GEO'>
-        label="차단 대상"
-        value={target}
-        onChange={(v) => setTarget(v === 'GEO' ? 'GEO' : 'IP')}
-        options={[
-          { value: 'IP', label: 'IP · 범위' },
-          { value: 'GEO', label: '나라 · 지역 (DB-IP)', disabled: !policy.geoReady },
-        ]}
-      />
-      {target === 'IP' ? (
-        <TextField
-          label="IP 또는 범위"
-          placeholder="203.0.113.7 · 203.0.113.0/24"
-          value={entry}
-          onChange={(e) => setEntry(e.currentTarget.value)}
-          className="w-64"
-          inputClassName="font-mono"
+    <>
+      <FilterBar onSubmit={submit} noValidate label="차단 더하기">
+        <SegmentedControl<'IP' | 'GEO'>
+          label="차단 대상"
+          value={target}
+          onChange={(v) => setTarget(v === 'GEO' ? 'GEO' : 'IP')}
+          options={[
+            { value: 'IP', label: 'IP · 범위' },
+            { value: 'GEO', label: '나라 · 지역 (DB-IP)', disabled: !policy.geoReady },
+          ]}
         />
-      ) : (
-        <>
-          <Combobox
-            label="나라"
-            clearable
-            placeholder="나라 고르기"
-            value={country}
-            onChange={setCountry}
-            options={policy.countries.map((code) => ({ value: code, label: countryName(code) }))}
-            className="w-56"
+        {target === 'IP' ? (
+          <TextField
+            label="IP 또는 범위"
+            placeholder="203.0.113.7 · 203.0.113.0/24"
+            value={entry}
+            onChange={(e) => setEntry(e.currentTarget.value)}
+            className="w-64"
+            inputClassName="font-mono"
           />
-          <Combobox
-            label="지역 (시 · 도)"
-            clearable
-            placeholder={country ? '나라 전체' : '나라를 먼저 고르세요'}
-            disabled={!country}
-            value={region}
-            onChange={setRegion}
-            options={regions}
-            className="w-56"
-          />
-        </>
-      )}
-      <TextField label="사유" required value={memo} onChange={(e) => setMemo(e.currentTarget.value)} maxLength={200} className="w-64" />
-      <Button type="submit" variant="primary" loading={busy}>
-        차단에 더하기
-      </Button>
-    </FilterBar>
+        ) : (
+          <>
+            <Combobox
+              label="나라"
+              clearable
+              placeholder="나라 고르기"
+              value={country}
+              onChange={setCountry}
+              options={policy.countries.map((code) => ({ value: code, label: countryName(code) }))}
+              className="w-56"
+            />
+            <Combobox
+              label="지역 (시 · 도)"
+              error={regionError ? '지역 목록을 받지 못했습니다. 나라를 다시 고르세요.' : undefined}
+              clearable
+              placeholder={country ? '나라 전체' : '나라를 먼저 고르세요'}
+              disabled={!country}
+              value={region}
+              onChange={setRegion}
+              options={regions}
+              className="w-56"
+            />
+          </>
+        )}
+        <TextField label="사유" required value={memo} onChange={(e) => setMemo(e.currentTarget.value)} maxLength={200} className="w-64" />
+        <Button type="submit" variant="primary" loading={busy}>
+          차단에 더하기
+        </Button>
+      </FilterBar>
+      <ConfirmDialog open={confirming} title="나라 전체 차단" confirmText="나라 전체 차단" danger busy={busy} onConfirm={() => void add()} onCancel={() => setConfirming(false)}>
+        {`지역을 고르지 않아 ${country ? countryName(country) : ''} 전체를 차단합니다. 한 지역만 막으려면 취소하고 목록에서 지역을 고르세요.`}
+      </ConfirmDialog>
+    </>
   );
 }
 

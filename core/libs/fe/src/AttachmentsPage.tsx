@@ -6,7 +6,7 @@
  * 내려받기는 사유, 삭제는 사유 · 비밀번호를 받는다. 모두 감사 로그에 남는다.
  */
 import { ArrowDownload16Regular, Delete16Regular, Eye20Regular } from '@fluentui/react-icons';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Code, Sub } from './adminParts';
 import { isRedirected, messageOf, post, postFile, saveFile, sealFor, toJson, type PageSize } from './api';
 import { DownloadDialog, RevealDialog, type RevealRequest } from './CrudScreen';
@@ -56,6 +56,8 @@ export function AttachmentsPage() {
   const [search, setSearch] = useState<Search>({ menu: '', page: 1, size: '25' });
   const [data, setData] = useState<Result | null>(null);
   const [revealed, setRevealed] = useState(false);
+  // 원문을 보여 주는 중인가 — 다시 받지 못해도 원문은 화면에서 지운다
+  const raw = useRef(false);
   const [notice, setNotice] = useState<NoticeValue>(null);
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const [fetching, setFetching] = useState<Row | null>(null);
@@ -63,9 +65,11 @@ export function AttachmentsPage() {
 
   const body = (s: Search) => toJson({ menu: s.menu, page: String(s.page), size: s.size });
   const load = useCallback(async (s: Search) => {
+    if (raw.current) setData(null);
+    raw.current = false;
+    setRevealed(false);
     try {
       setData(await post<Result>('/api/attachments/list', undefined, { raw: body(s) }));
-      setRevealed(false);
     } catch (e) {
       if (!isRedirected(e)) setNotice({ intent: 'error', text: messageOf(e) });
     }
@@ -102,6 +106,7 @@ export function AttachmentsPage() {
               query: body(search),
               apply: (json) => {
                 setData(json as Result);
+                raw.current = true;
                 setRevealed(true);
               },
             })
