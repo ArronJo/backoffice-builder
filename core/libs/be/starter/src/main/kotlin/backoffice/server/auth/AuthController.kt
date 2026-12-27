@@ -183,7 +183,8 @@ class AuthController(
                 .optional()
                 .orElse(0 to false)
         if (unknown.second) throw locked()
-        val user = ad.ifAvailable?.let { d -> runCatching { d.authenticate(id, password) }.getOrNull() }
+        // 트랜잭션 전에 물어 둔 답이다 — 여기서 물으면 AD 가 느릴 때 DB 쓰기 잠금을 쥔 채 기다린다 ([HashAhead])
+        val user = hashes.adUser(id, password)
         if (user == null || listOf(user.employeeNo, user.name, user.deptCode, user.deptName).any(String::isBlank)) {
             // 실패 횟수는 이 트랜잭션 안에서 올린다 (위 로컬 계정과 같은 이유)
             ctx.commitFailure = true
@@ -283,7 +284,7 @@ class AuthController(
          * 없는 ID 의 실패 표에 적는 값 — 64자까지(AD 의 ID 는 backoffice 의 ID 규칙(20자)과 다를 수 있다), 영문 소문자 · 숫자만.
          * . _ - 도 비밀번호 규칙의 특수문자라, 그것만 쓴 비밀번호가 ID 칸에 잘못 들어가면 저장된다 (보안 스캔, 사용자 결정 2026-12-11)
          */
-        private val UNKNOWN_ID = Regex("^[a-z0-9]{1,64}$")
+        internal val UNKNOWN_ID = Regex("^[a-z0-9]{1,64}$")
         private const val ASCII_MAX = 0x7F
 
         /** ID 형식이 아닌 입력을 감사 기록에 남길 때 쓰는 값 */

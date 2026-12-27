@@ -114,6 +114,21 @@ class IpBlockTest {
     }
 
     @Test
+    fun `차단 IP 는 본문을 기다리지 않고 거절한다`() {
+        val ip = "10.50.4.4"
+        jdbc.sql("INSERT INTO bo_ip_block (entry, reason, detail, created_by, created_at) VALUES (?, 'ADMIN', '시험', 't', '2026-12-27T00:00:00.000Z')").param(ip).update()
+        blocks.refresh()
+        java.net.Socket("127.0.0.1", port).use { s ->
+            // 본문 1,000,000 바이트를 보내겠다고만 하고 보내지 않는다 — 본문을 읽는 서버는 여기서 기다린다
+            s.soTimeout = 5_000
+            s.getOutputStream().write(
+                "POST /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Forwarded-For: $ip\r\nContent-Type: application/json\r\nContent-Length: 1000000\r\n\r\n{".toByteArray(),
+            )
+            assertEquals("HTTP/1.1 403", s.getInputStream().readNBytes(12).decodeToString())
+        }
+    }
+
+    @Test
     fun `화면이 만들지 않는 요청 — 따옴표 없는 숫자를 거듭 보내면 막는다`() {
         val ip = "10.50.3.3"
         val b = Browser(port)

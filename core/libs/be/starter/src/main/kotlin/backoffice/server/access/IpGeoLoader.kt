@@ -65,7 +65,7 @@ class IpGeoLoader(
 
     fun status(): Status = state.get()
 
-    /** 업로드를 연다. 이미 받거나 넣는 중이면 거절한다 */
+    /** 업로드를 연다. 넣는 중이거나 다른 사람이 올리는 중이면 거절한다. 같은 사람이 올리다 만 것은 버리고 새로 받는다 — 창을 닫으면 끝났다는 신호가 오지 않는다 */
     @Synchronized
     fun begin(
         name: String,
@@ -73,7 +73,7 @@ class IpGeoLoader(
         by: String,
     ): String {
         val busy = state.get().state
-        if (busy == "UPLOADING" || busy == "LOADING") throw ApiException(409, "GEO_BUSY", "다른 IP 위치 DB 넣기가 진행 중입니다. 끝난 뒤 다시 시도하세요.", "REJECTED_DUPLICATE")
+        if (busy == "LOADING" || (busy == "UPLOADING" && upload?.by != by)) throw ApiException(409, "GEO_BUSY", "다른 IP 위치 DB 넣기가 진행 중입니다. 끝난 뒤 다시 시도하세요.", "REJECTED_DUPLICATE")
         val n = name.trim()
         if (!NAME.matches(n)) throw ApiException.invalid("DB-IP Lite CSV(dbip-city-lite-연-월.csv.gz 또는 dbip-country-lite-연-월.csv.gz · .csv) 만 올릴 수 있습니다.")
         if (total !in 1..MAX_BYTES) throw ApiException.invalid("파일 크기는 ${MAX_BYTES / MB}MB 까지입니다.")

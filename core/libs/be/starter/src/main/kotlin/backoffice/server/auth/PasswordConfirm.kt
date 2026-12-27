@@ -6,7 +6,6 @@ import backoffice.server.account.Accounts
 import backoffice.server.audit.AuditWriter
 import backoffice.server.web.ApiException
 import backoffice.server.web.RequestContext
-import org.springframework.beans.factory.ObjectProvider
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 
@@ -20,7 +19,6 @@ class PasswordConfirm(
     private val accounts: Accounts,
     private val hashes: HashAhead,
     private val sessions: Sessions,
-    private val ad: ObjectProvider<AdDirectory>,
     private val writer: AuditWriter,
     private val jdbc: JdbcClient,
 ) {
@@ -63,7 +61,7 @@ class PasswordConfirm(
         id: String,
         password: String,
     ): Boolean {
-        val ok = ad.ifAvailable?.let { runCatching { it.authenticate(id, password) }.getOrNull() } != null
+        val ok = hashes.adUser(id, password) != null
         if (ok) {
             UnknownLogins.clear(jdbc, id)
             return true

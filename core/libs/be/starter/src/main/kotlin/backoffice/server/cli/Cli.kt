@@ -2,6 +2,7 @@ package backoffice.server.cli
 
 import backoffice.crypto.BackupFiles
 import backoffice.crypto.KeyFiles
+import backoffice.server.db.DbTime
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.DriverManager
@@ -33,7 +34,8 @@ private object PrimaryOwner {
                 if (reset) {
                     "UPDATE bo_account SET reset_pending = 1, locked_reason = NULL, locked_at = NULL, failed_count = 0 WHERE login_id = ?"
                 } else {
-                    "UPDATE bo_account SET locked_reason = NULL, locked_at = NULL, failed_count = 0 WHERE login_id = ?"
+                    // 미사용 기준 시각도 지금으로 — 그대로 두면 장기 미사용으로 잠긴 계정이 로그인하는 순간 다시 잠긴다 (Accounts.unlock 과 같다)
+                    "UPDATE bo_account SET locked_reason = NULL, locked_at = NULL, failed_count = 0, idle_reset_at = ${DbTime.NOW} WHERE login_id = ?"
                 }
             c.prepareStatement(sql).use {
                 it.setString(1, id)

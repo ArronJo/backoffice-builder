@@ -71,23 +71,35 @@ class ChainChecks(
     /**
      * 남은 첫 줄부터 검증한다. 첫 줄의 prevHash 는 `0×64` 이거나 가장 최근 정리 기록의 "지운 마지막 줄의 hash" 여야 하고, 번호는 1 또는 그 줄 번호 + 1 부터 1씩 커져야 한다 (§5-6).
      * 조회용 사본 칸(occurred_at · actor · action · result)이 레코드와 같은지도 본다 (§5-8).
+     * 한 줄씩 읽으며 본다 — 5년치를 한꺼번에 올리면 메모리가 모자라 검증이 조용히 멈춘다 (소스 검수, 2026-12-27).
      */
     fun verify(): VerifyResult {
         val firstPrev = mapOf(AuditChainHasher.GENESIS to 1L) + listOfNotNull(lastPurge())
         var firstBad: Long? = null
-        val rows =
+        var last: AuditChainHasher.Row? = null
+        var firstActive: AuditChainHasher.Row? = null
+        var count = 0L
+        val broken =
             jdbc
                 .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result, kid FROM bo_audit_chain ORDER BY seq")
                 .query { rs, _ ->
                     val row = AuditChainHasher.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(9)?.let { (it as Number).toInt() })
-                    val n = json.readTree(row.record)
+                    // 읽을 수 없게 고친 줄도 어긋난 줄이다 — 예외로 끝나면 경보가 나가지 않는다
+                    val n = runCatching { json.readTree(row.record) }.getOrNull()
                     val copiesOk =
-                        n.path("occurredAt").asString() == rs.getString(5) && n.path("actor").asString() == rs.getString(6) &&
+                        n != null && n.path("occurredAt").asString() == rs.getString(5) && n.path("actor").asString() == rs.getString(6) &&
                             n.path("action").asString() == rs.getString(7) && n.path("result").asString() == rs.getString(8)
                     if (!copiesOk && firstBad == null) firstBad = row.seq
+                    if (firstActive == null && row.kid == hasher.activeKid) firstActive = row
+                    last = row
+                    count++
                     row
-                }.list()
-        val broken = hasher.firstBroken(rows.asSequence(), firstPrev)
+                }.stream()
+                .use { rows ->
+                    val each = rows.iterator()
+                    // 어긋난 줄을 찾은 뒤에도 끝까지 읽는다 — 아래에서 체인의 끝을 남긴다
+                    hasher.firstBroken(each.asSequence(), firstPrev).also { while (each.hasNext()) each.next() }
+                }
         val bad = listOfNotNull(broken, firstBad).minOrNull()
         jdbc
             .sql(
@@ -97,13 +109,13 @@ class ChainChecks(
             .update()
         // 체인의 끝 — 끝쪽 줄을 지우면 남은 줄끼리는 이어져 있어 검증을 통과한다. 끝 번호와 해시를 DB 밖(서버 로그)에 남겨,
         // 다음 검증 때 번호가 줄었거나 같은 번호의 해시가 달라졌는지 로그와 견줄 수 있게 한다
-        rows.lastOrNull()?.let { log.info("감사 체인 끝 — 줄 번호={} hash={} 줄 수={}", it.seq, AuditChainHasher.forLog(it.hash), rows.size) }
+        last?.let { log.info("감사 체인 끝 — 줄 번호={} hash={} 줄 수={}", it.seq, AuditChainHasher.forLog(it.hash), count) }
         if (hasher.activeKidUnpinned()) {
             // 참고값일 뿐 — 이 값을 설정에 옮기기 전에 교체 직후의 기동 로그와 맞는지 본다 (docs/10. 암호화/03. 해시.md §3-5-1)
             log.warn(
                 "!!! 감사 로그 키 교체 시점 미설정 — kid {} 의 첫 줄 hash={}. backoffice.keys.hmac-kid-from 에 {}:<hash> 로 적기 전에는 옛 키로 끝쪽을 다시 쓴 것을 잡지 못한다",
                 hasher.activeKid,
-                rows.firstOrNull { it.kid == hasher.activeKid }?.let { AuditChainHasher.forLog(it.hash) },
+                firstActive?.let { AuditChainHasher.forLog(it.hash) },
                 hasher.activeKid,
             )
         }

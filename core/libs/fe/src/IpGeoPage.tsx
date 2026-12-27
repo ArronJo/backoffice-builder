@@ -262,7 +262,8 @@ export function IpGeoPage() {
               variant="primary"
               leftIcon={<ArrowUpload20Regular aria-hidden="true" />}
               onClick={() => setUploadOpen(true)}
-              disabled={status?.state === 'UPLOADING' || status?.state === 'LOADING'}
+              // 올리다 만 것은 새로 올리면 버려진다 — 서버가 올리는 중이라고 해도 막지 않는다
+              disabled={status?.state === 'LOADING'}
             >
               업로드
             </Button>

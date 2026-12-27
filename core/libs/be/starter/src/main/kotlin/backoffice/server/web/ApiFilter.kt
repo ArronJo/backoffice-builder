@@ -255,19 +255,16 @@ class ApiFilter(
         ctx.session = if (serviceApi) RequestContext.SessionState.None else sessions.resolve(cookie)
         val valid = ctx.sessionInfo
         ctx.actor = valid?.loginId ?: ip
-        // 차단 IP · 이번 요청으로 연타가 찬 IP (docs/01. 접근 통제.md §2)
+        // 이번 요청으로 연타가 찬 IP (docs/01. 접근 통제.md §2)
         val denied =
             when {
                 // 서비스 서버는 이용자 여럿의 요청을 한 IP 로 모아 보낸다 — 연타 집계에 넣으면 조회가 몰릴 때 서비스 서버가 차단된다. 서명 실패만 센다
-                guard.isBlocked(ip) ||
-                    (
-                        !serviceApi &&
-                            guard.request(
-                                ip,
-                                valid?.idHash?.toHexString() ?: "ip:${backoffice.server.access.IpPrefix.key(ip)}",
-                                catalog.find(ctx.path)?.action,
-                                ctx.path,
-                            )
+                !serviceApi &&
+                    guard.request(
+                        ip,
+                        valid?.idHash?.toHexString() ?: "ip:${backoffice.server.access.IpPrefix.key(ip)}",
+                        catalog.find(ctx.path)?.action,
+                        ctx.path,
                     ) -> {
                     blocked(ip, request, response).let { true }
                 }
@@ -382,8 +379,8 @@ class ApiFilter(
     }
 
     /**
-     * 받지 않는 곳에서 온 요청 — 허용 목록 밖 IP, 그리고 다른 사이트가 브라우저에게 시킨 요청(<img> · 자동 제출 폼 · 다른 출처의 fetch).
-     * 뒤쪽은 **자동 차단에 세지 않는다** — 세면 메일 · 게시글에 넣은 그림 주소 몇 개로 남의 IP 를 차단시킬 수 있다. @return 거절했으면 true
+     * 받지 않는 곳에서 온 요청 — 허용 목록 밖 IP, 차단 IP, 그리고 다른 사이트가 브라우저에게 시킨 요청(<img> · 자동 제출 폼 · 다른 출처의 fetch).
+     * 다른 사이트의 요청은 **자동 차단에 세지 않는다** — 세면 메일 · 게시글에 넣은 그림 주소 몇 개로 남의 IP 를 차단시킬 수 있다. @return 거절했으면 true
      */
     private fun outside(
         ip: String,
@@ -397,6 +394,11 @@ class ApiFilter(
         }
         if (crossSite(request)) {
             error(response, 403, "CROSS_SITE", "다른 사이트에서 보낸 요청은 받지 않습니다.")
+            return true
+        }
+        // 차단 IP 도 여기서 — 본문(최대 1MB)을 읽기 전에 거절한다 (docs/01. 접근 통제.md §2)
+        if (guard.isBlocked(ip)) {
+            blocked(ip, request, response)
             return true
         }
         return false
