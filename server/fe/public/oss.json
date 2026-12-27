@@ -2233,7 +2233,7 @@
 }, {
   "group" : "FE",
   "name" : "semver",
-  "version" : "7.8.5",
+  "version" : "7.8.6",
   "license" : "ISC",
   "texts" : [ ],
   "verdict" : "OK",
