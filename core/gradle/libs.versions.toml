@@ -2,16 +2,16 @@
 # 버전은 이 파일에만 적는다. Spring Boot BOM 이 정하는 것(Jackson · Hibernate · Logback 등)은 BOM 을 따른다
 [versions]
 kotlin = "2.4.21"
-spring-boot = "4.1.2"
+spring-boot = "4.1.4"
 # Spring Boot BOM 과 같은 버전 — 13 §1-10 · §1-16
-spring-security = "7.1.2"
+spring-security = "7.1.4"
 bcprov = "1.87"
 bucket4j = "8.22.0"
 yauaa = "8.3.0"
 # 딸려 오는 Jackson 2 를 올린다 — 13 §1-19
 jackson2 = "2.23.0"
-# Jackson 3 — Spring Boot BOM(3.1.7)보다 한 패치 위로, 모든 모듈을 하나로 맞춘다 (json-schema-validator 3.0.9 가 3.1.8 을 요구) — 13 §1-22
-jackson3 = "3.1.8"
+# Jackson 3 — Spring Boot BOM 과 같은 버전. 모든 모듈을 하나로 맞춘다 (json-schema-validator 3.0.9 가 3.1.8 이상을 요구) — 13 §1-22
+jackson3 = "3.1.9"
 json-schema-validator = "3.0.9"
 freemarker = "2.3.35"
 # 업로드 파일의 형식을 내용으로 판별 — docs/21. 파일 저장.md §4-5

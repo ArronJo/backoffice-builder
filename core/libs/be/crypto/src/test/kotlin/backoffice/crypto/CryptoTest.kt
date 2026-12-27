@@ -96,7 +96,7 @@ class CryptoTest {
         gen.generateBytes(peppered.toByteArray(), out)
         assertArrayEquals(expected, out)
         assertTrue(
-            h.describe().startsWith("Argon2id m=19456KiB t=2 p=1 salt=16B hash=32B pepper=kid 1 HMAC-SHA384 active-kid=1 (spring-security-crypto 7.1.2, bcprov 1.87"),
+            h.describe().startsWith("Argon2id m=19456KiB t=2 p=1 salt=16B hash=32B pepper=kid 1 HMAC-SHA384 active-kid=1 (spring-security-crypto 7.1.4, bcprov 1.87"),
             h.describe(),
         )
     }
