@@ -126,7 +126,9 @@ function IpRequests({ me, setNotice, onChanged }: { me: string; setNotice: (n: N
                   <Td>{r.requester}</Td>
                   <Td className="font-mono">{r.ip}</Td>
                   <Td>{place(r)}</Td>
-                  <Td wrap>{r.reason}</Td>
+                  <Td wrap className="min-w-48 [overflow-wrap:anywhere]">
+                    {r.reason}
+                  </Td>
                   <Td className="tabular-nums">{formatTime(r.requestedAt)}</Td>
                   <Td>
                     {r.status === 'PENDING' ? (
@@ -244,7 +246,9 @@ function SignupRequests({ setNotice, onChanged }: { setNotice: (n: NoticeValue) 
                   <Td>{r.name}</Td>
                   <Td>{r.employeeNo}</Td>
                   <Td>{r.deptCode}</Td>
-                  <Td wrap>{r.reason}</Td>
+                  <Td wrap className="min-w-48 [overflow-wrap:anywhere]">
+                    {r.reason}
+                  </Td>
                   <Td>
                     <div className="tabular-nums">{formatTime(r.requestedAt)}</div>
                     <div className="mt-0.5 font-mono text-micro text-graphite">{r.requestedIp}</div>
