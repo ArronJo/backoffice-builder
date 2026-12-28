@@ -74,7 +74,7 @@ export function usePasswordAction(): [(a: PasswordAction) => void, ReactNode] {
 }
 
 /**
- * 결재 표 — 요청자 · 화면 · 요청 시각, 오래 기다린 요청 강조, 클릭하시면 승인 · 반려 (docs/16. 화면.md §2-5).
+ * 결재 표 — 요청 번호(확인 팝업의 `N번 요청` 과 맞춰 본다) · 요청자 · 화면 · 요청 시각, 오래 기다린 요청 강조, 클릭하시면 승인 · 반려 (docs/16. 화면.md §2-5).
  * 개인정보가 들어가지 않는다 (docs/07. 개인정보 처리.md §4-17).
  */
 export function ApprovalTable({
@@ -96,6 +96,7 @@ export function ApprovalTable({
       <Table aria-label={label}>
         <thead>
           <tr>
+            <Th numeric>요청 번호</Th>
             {showRequester && <Th>요청자 (사번)</Th>}
             <Th>화면 · 기능</Th>
             <Th>요청 시각</Th>
@@ -106,6 +107,7 @@ export function ApprovalTable({
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
+              <Td numeric>{r.id}</Td>
               {showRequester && (
                 <Td>
                   {r.requester} <span className="text-graphite">({r.requesterEmployeeNo})</span>
