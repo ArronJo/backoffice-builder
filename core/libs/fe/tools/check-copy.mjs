@@ -2,8 +2,10 @@
 // 문서체("~한다") · "누르면" 이 남아 있으면 실패한다. 주석은 보지 않는다. npm run lint 가 부른다.
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const SRC = new URL('../src/', import.meta.url).pathname;
+// .pathname 은 Windows 에서 `/C:/…` 이고 한글 · 빈칸이 %XX 로 남아 폴더를 찾지 못한다
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const SKIP = new Set(['avatarImages.ts']);
 // 따옴표 · 백틱 안의 글자, JSX 태그 사이의 글자 중 한글이 있는 것
 const TEXT = /'([^']*[가-힣][^']*)'|"([^"]*[가-힣][^"]*)"|`([^`]*[가-힣][^`]*)`|>([^<>{}]*[가-힣][^<>{}]*)</g;
