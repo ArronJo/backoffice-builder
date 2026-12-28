@@ -98,18 +98,31 @@ function IpRequests({ me, setNotice, onChanged }: { me: string; setNotice: (n: N
           <Table aria-label="IP 차단 요청">
             <thead>
               <tr>
+                <Th>처리</Th>
                 <Th>요청자</Th>
                 <Th>IP</Th>
                 <Th>위치</Th>
                 <Th>사유</Th>
                 <Th>요청 시각</Th>
                 <Th>상태</Th>
-                <Th>처리</Th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
+                  <Td>
+                    {r.status === 'PENDING' && r.requester !== me && (
+                      <span className="inline-flex gap-2">
+                        <Button size="sm" variant="danger" disabled={!r.stillBlocked} onClick={() => void act(r.id, true)}>
+                          승인
+                        </Button>
+                        <Button size="sm" onClick={() => void act(r.id, false)}>
+                          반려
+                        </Button>
+                      </span>
+                    )}
+                    {r.status === 'PENDING' && r.requester === me && <span className="text-caption text-graphite">본인 요청은 다른 owner 가 확인합니다.</span>}
+                  </Td>
                   <Td>{r.requester}</Td>
                   <Td className="font-mono">{r.ip}</Td>
                   <Td>{place(r)}</Td>
@@ -123,19 +136,6 @@ function IpRequests({ me, setNotice, onChanged }: { me: string; setNotice: (n: N
                         {r.status === 'APPROVED' ? '승인 · 차단 유지' : '반려 · 차단 풂'} ({r.reviewer ?? '-'}, {formatTime(r.reviewedAt)})
                       </StatusBadge>
                     )}
-                  </Td>
-                  <Td>
-                    {r.status === 'PENDING' && r.requester !== me && (
-                      <span className="inline-flex gap-2">
-                        <Button size="sm" variant="danger" disabled={!r.stillBlocked} onClick={() => void act(r.id, true)}>
-                          승인
-                        </Button>
-                        <Button size="sm" onClick={() => void act(r.id, false)}>
-                          반려
-                        </Button>
-                      </span>
-                    )}
-                    {r.status === 'PENDING' && r.requester === me && <span className="text-caption text-graphite">본인 요청은 다른 owner 가 확인합니다.</span>}
                   </Td>
                 </tr>
               ))}

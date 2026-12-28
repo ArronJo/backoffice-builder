@@ -96,17 +96,32 @@ export function ApprovalTable({
       <Table aria-label={label}>
         <thead>
           <tr>
+            {onDecide && <Th>결재</Th>}
             <Th numeric>요청 번호</Th>
             {showRequester && <Th>요청자 (사번)</Th>}
             <Th>화면 · 기능</Th>
             <Th>요청 시각</Th>
             <Th>상태</Th>
-            <Th>{onDecide ? '결재' : '만료 시각'}</Th>
+            {!onDecide && <Th>만료 시각</Th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
+              {onDecide && (
+                <Td>
+                  {r.status === 'PENDING' && (
+                    <span className="inline-flex gap-2">
+                      <Button size="sm" variant="primary" onClick={() => onDecide(r.id, true)} aria-label={`${r.id}번 승인`}>
+                        승인
+                      </Button>
+                      <Button size="sm" onClick={() => onDecide(r.id, false)} aria-label={`${r.id}번 반려`}>
+                        반려
+                      </Button>
+                    </span>
+                  )}
+                </Td>
+              )}
               <Td numeric>{r.id}</Td>
               {showRequester && (
                 <Td>
@@ -125,20 +140,7 @@ export function ApprovalTable({
                   {approvalStatusLabel(r.status)}
                 </StatusBadge>
               </Td>
-              <Td>
-                {onDecide && r.status === 'PENDING' ? (
-                  <span className="inline-flex gap-2">
-                    <Button size="sm" variant="primary" onClick={() => onDecide(r.id, true)}>
-                      승인
-                    </Button>
-                    <Button size="sm" onClick={() => onDecide(r.id, false)}>
-                      반려
-                    </Button>
-                  </span>
-                ) : (
-                  <span className="tabular-nums">{expiryText(r)}</span>
-                )}
-              </Td>
+              {!onDecide && <Td className="tabular-nums">{expiryText(r)}</Td>}
             </tr>
           ))}
         </tbody>

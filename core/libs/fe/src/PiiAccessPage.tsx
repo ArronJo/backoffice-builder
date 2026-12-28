@@ -168,6 +168,7 @@ export function PiiAccessPage() {
                 <Table aria-label="권한 요청 목록">
                   <thead>
                     <tr>
+                      <Th>결재</Th>
                       <Th numeric>번호</Th>
                       <Th>종류</Th>
                       <Th>화면 · 기능</Th>
@@ -177,13 +178,26 @@ export function PiiAccessPage() {
                       <Th>요청 시각</Th>
                       <Th>결재 시각</Th>
                       <Th>만료 시각</Th>
-                      <Th>결재</Th>
                     </tr>
                   </thead>
                   <tbody>
                     {list.items.length === 0 && <EmptyRow colSpan={10}>요청이 없습니다.</EmptyRow>}
                     {list.items.map((r) => (
                       <tr key={r.id}>
+                        <Td>
+                          {canSee.approve(me.role) && r.approver === me.loginId && r.status === 'PENDING' ? (
+                            <span className="inline-flex gap-2">
+                              <Button size="sm" variant="primary" onClick={() => void onDecide(r.id, true)} aria-label={`${r.id}번 승인`}>
+                                승인
+                              </Button>
+                              <Button size="sm" onClick={() => void onDecide(r.id, false)} aria-label={`${r.id}번 반려`}>
+                                반려
+                              </Button>
+                            </span>
+                          ) : (
+                            <span className="text-subtle">-</span>
+                          )}
+                        </Td>
                         <Td numeric>{r.id}</Td>
                         <Td>
                           <Tag tone="outline">{kindLabel(r.kind)}</Tag>
@@ -199,20 +213,6 @@ export function PiiAccessPage() {
                         <Td className="tabular-nums">{formatTime(r.requestedAt)}</Td>
                         <Td className="tabular-nums">{formatTime(r.decidedAt)}</Td>
                         <Td className="tabular-nums">{formatTime(r.expiresAt)}</Td>
-                        <Td>
-                          {canSee.approve(me.role) && r.approver === me.loginId && r.status === 'PENDING' ? (
-                            <span className="inline-flex gap-2">
-                              <Button size="sm" variant="primary" onClick={() => void onDecide(r.id, true)} aria-label={`${r.id}번 승인`}>
-                                승인
-                              </Button>
-                              <Button size="sm" onClick={() => void onDecide(r.id, false)} aria-label={`${r.id}번 반려`}>
-                                반려
-                              </Button>
-                            </span>
-                          ) : (
-                            <span className="text-subtle">-</span>
-                          )}
-                        </Td>
                       </tr>
                     ))}
                   </tbody>
