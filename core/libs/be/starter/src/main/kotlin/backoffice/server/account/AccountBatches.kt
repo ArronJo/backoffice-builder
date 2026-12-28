@@ -70,18 +70,35 @@ class AccountBatches(
     @Scheduled(cron = "0 30 1 * * *", zone = "Asia/Seoul")
     fun hrSync() {
         val directory = hr.ifAvailable ?: return
+        val failed = mutableListOf<Throwable>()
         for (a in accounts.all()) {
-            val dept = runCatching { directory.deptOf(a.employeeNo) }.getOrElse { return }
+            // 한 사람을 조회하지 못해도 나머지는 계속한다 — 퇴사한 사람의 계정이 남지 않게
+            val dept =
+                runCatching { directory.deptOf(a.employeeNo) }.getOrElse {
+                    failed += it
+                    continue
+                }
             // primary-owner 는 전용 부서 코드라 퇴사만 본다 (docs/05. 계정 그룹.md §2-4)
             val moved = a.deptCode != Account.PRIMARY_OWNER_DEPT && dept != null && dept != a.deptCode
             if (dept != null && !moved) continue
-            tx.executeWithoutResult {
-                val reason = if (dept == null) "퇴사" else "부서 이동"
-                accounts.delete(a.loginId)
-                sessions.endFor(a.loginId, Sessions.EndReason.DELETED)
-                writer.batch("account-hr-delete", "ACCOUNT_HR_DELETE", mapOf("loginId" to a.loginId, "reason" to reason), account = a.snapshot())
-            }
+            runCatching {
+                tx.executeWithoutResult {
+                    val reason = if (dept == null) "퇴사" else "부서 이동"
+                    accounts.delete(a.loginId)
+                    sessions.endFor(a.loginId, Sessions.EndReason.DELETED)
+                    writer.batch("account-hr-delete", "ACCOUNT_HR_DELETE", mapOf("loginId" to a.loginId, "reason" to reason), account = a.snapshot())
+                }
+            }.onFailure { failed += it }
         }
+        reportFailed("HR 연동 배치 —", failed)
+    }
+
+    /** 조회하거나 지우지 못한 사람은 처리되지 않은 채 남는다 — 건수와 오류 종류만 남긴다(오류 문구에는 사번 등이 들 수 있다) */
+    private fun reportFailed(
+        what: String,
+        failed: List<Throwable>,
+    ) {
+        if (failed.isNotEmpty()) log.error("{} 실패 {}건 — 그 계정은 처리하지 않았고 다음 배치에서 다시 한다: {}", what, failed.size, failed.map { it.javaClass.simpleName }.distinct())
     }
 
     @Scheduled(cron = "0 0 3 * * *", zone = "Asia/Seoul")
@@ -93,12 +110,21 @@ class AccountBatches(
                 .query(String::class.java)
                 .list()
                 .filterNotNull()
+        val failed = mutableListOf<Throwable>()
         for (id in adSessions) {
-            if (!runCatching { directory.isDisabled(id) }.getOrDefault(false)) continue
-            tx.executeWithoutResult {
-                if (sessions.endFor(id, Sessions.EndReason.AD_DISABLED)) writer.batch("ad-session-revoke", "AD_SESSION_REVOKE", mapOf("loginId" to id))
-            }
+            val disabled =
+                runCatching { directory.isDisabled(id) }.getOrElse {
+                    failed += it
+                    false
+                }
+            if (!disabled) continue
+            runCatching {
+                tx.executeWithoutResult {
+                    if (sessions.endFor(id, Sessions.EndReason.AD_DISABLED)) writer.batch("ad-session-revoke", "AD_SESSION_REVOKE", mapOf("loginId" to id))
+                }
+            }.onFailure { failed += it }
         }
+        reportFailed("AD 계정 상태 배치 —", failed)
     }
 
     @Scheduled(fixedDelay = 600_000, initialDelay = 600_000)

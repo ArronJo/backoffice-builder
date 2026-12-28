@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * 2. 해외 IP 차단(시스템 설정 스위치) — 나라가 한국이 아니라고 **확인된** IP
  * 3. 직접 등록한 차단(bo_ip_policy BLOCK) — IP · IP 범위, 또는 IP 위치 DB 의 나라 · 나라 + 지역. 스위치와 상관없이 항상
  * 나라를 모르는 IP(사내 · 사설 · IP 위치 DB 에 없음 · DB 없음)는 2 · 3 의 나라 · 지역 차단에 걸리지 않는다 (사용자 결정, 2026-11-26).
- * 모든 요청이 거치므로 IP 의 위치는 기억하고(최대 [CACHE] 개, 넘으면 비운다), 목록은 10초마다 다시 읽는다
+ * 모든 요청이 거치므로 IP 의 위치는 기억하고(최대 [CACHE] 개, 넘으면 비운다), 목록과 IP 위치 DB 의 넣은 기록은 10초마다 다시 읽는다
  */
 @Component
 class LocationBlock(
@@ -63,6 +63,10 @@ class LocationBlock(
 
     private val places = ConcurrentHashMap<String, Where>()
 
+    /** 지금 기억한 위치가 나온 IP 위치 DB 의 넣은 기록 */
+    @Volatile
+    private var geo: Map<String, String>? = null
+
     @Volatile
     private var rules: List<Rule> = emptyList()
 
@@ -72,6 +76,12 @@ class LocationBlock(
 
     @Scheduled(fixedDelay = SystemSettings.REFRESH_MILLIS, initialDelay = SystemSettings.REFRESH_MILLIS)
     fun refresh() {
+        // 스크립트(scripts/data/import-ip-geo.py)로 IP 위치 DB 를 바꾸면 이 서버에 알림이 오지 않는다 — 넣은 기록이 달라졌으면 기억한 위치를 버린다
+        val meta = device.geoMeta()
+        if (meta != geo) {
+            forget()
+            geo = meta
+        }
         try {
             rules = load()
         } catch (

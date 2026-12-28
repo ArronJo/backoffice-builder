@@ -71,4 +71,17 @@ class ZipLayoutTest {
         poi[dir + 7] = 1
         assertThrows(IOException::class.java) { ZipLayout.entries(poi, 100) }
     }
+
+    @Test
+    fun `한글 이름을 CP949 로 적은 zip 도 이름을 바르게 읽는다 — 서로 다른 이름을 겹친 것으로 보지 않는다`() {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out, ZipLayout.CP949).use { z ->
+            for (n in listOf("보고.txt", "회의.txt")) {
+                z.putNextEntry(java.util.zip.ZipEntry(n))
+                z.write(1)
+                z.closeEntry()
+            }
+        }
+        assertEquals(setOf("보고.txt", "회의.txt"), contents(out.toByteArray()).keys)
+    }
 }

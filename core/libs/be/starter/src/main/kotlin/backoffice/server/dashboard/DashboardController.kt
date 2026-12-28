@@ -10,6 +10,7 @@ import backoffice.server.auth.Role
 import backoffice.server.auth.Sessions
 import backoffice.server.db.DbTime
 import backoffice.server.web.BackofficeApi
+import backoffice.server.web.BeforeTx
 import backoffice.server.web.MenuCatalog
 import backoffice.server.web.RequestContext
 import jakarta.servlet.http.HttpServletRequest
@@ -38,7 +39,7 @@ class DashboardController(
     private val policy: backoffice.server.account.AccountPolicy,
     private val history: backoffice.server.access.LoginHistory,
     private val layout: DashboardLayout,
-) {
+) : BeforeTx {
     data class Me(
         val loginId: String,
         val role: String?,
@@ -105,6 +106,13 @@ class DashboardController(
         val totalLogins: Long,
     )
 
+    /** 접속 통계 셋 — [before] 가 트랜잭션 전에 센다 */
+    data class LoginCharts(
+        val stats: List<LoginStat>,
+        val week: List<LoginPoint>,
+        val year: List<LoginPoint>,
+    )
+
     data class Dashboard(
         val me: Me,
         val menus: List<MenuView>,
@@ -126,8 +134,20 @@ class DashboardController(
         val layout: List<DashboardLayout.Item>?,
     )
 
+    private fun loginCharts() = LocalDate.now(SEOUL).let { LoginCharts(loginStats(it), loginWeek(it), loginYear(it)) }
+
+    /** 1년 치 로그인 기록을 세는 일이라 트랜잭션 전에 한다 — 안에서 하면 세는 동안 다른 모든 쓰기가 밀린다. 보여 줄지는 [dashboard] 가 정한다 */
+    override fun before(
+        ctx: RequestContext,
+        admitted: Boolean,
+    ) {
+        if (!admitted || ctx.path != PATH) return
+        val s = ctx.sessionInfo?.takeUnless { it.isAd } ?: return
+        if (accounts.find(s.loginId)?.let { MinRole.OWNER.allows(it.role) } == true) ctx.loginCharts = loginCharts()
+    }
+
     @BackofficeApi(minRole = [MinRole.ANY], passwordChange = true)
-    @PostMapping("/api/dashboard")
+    @PostMapping(PATH)
     fun dashboard(req: HttpServletRequest): Dashboard {
         val ctx = RequestContext.of(req)
         val s = ctx.sessionInfo!!
@@ -205,6 +225,7 @@ class DashboardController(
                     .single()
         }
         val approver = active == Role.APPROVER || owner
+        val charts = if (owner) ctx.loginCharts ?: loginCharts() else null
         return Dashboard(
             me,
             menuViews,
@@ -215,9 +236,9 @@ class DashboardController(
             if (approver) approvals("approver = ? AND status <> 'PENDING' AND decided_at > ${DbTime.minusDays(RECENT_DAYS)}", s.loginId, PENDING_LIMIT) else emptyList(),
             if (active == Role.USER) approvals("requester = ?", s.loginId, PENDING_LIMIT) else emptyList(),
             Avatars.choices(role),
-            if (owner) loginStats(LocalDate.now(SEOUL)) else emptyList(),
-            if (owner) loginWeek(LocalDate.now(SEOUL)) else emptyList(),
-            if (owner) loginYear(LocalDate.now(SEOUL)) else emptyList(),
+            charts?.stats.orEmpty(),
+            charts?.week.orEmpty(),
+            charts?.year.orEmpty(),
             layout.of(s.loginId),
         )
     }
@@ -311,6 +332,8 @@ class DashboardController(
             }.list()
 
     companion object {
+        private const val PATH = "/api/dashboard"
+
         /** 오래 기다린 요청 24시간 · 최근 처리 내역 30일 (docs/16. 화면.md §2-6) */
         const val LONG_WAIT_HOURS = 24L
         const val RECENT_DAYS = 30L

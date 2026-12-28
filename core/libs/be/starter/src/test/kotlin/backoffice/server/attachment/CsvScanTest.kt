@@ -52,4 +52,33 @@ class CsvScanTest {
             assertTrue(ms < 5000, "$unit ${ms}ms")
         }
     }
+
+    @Test
+    fun `UTF-16 파일은 탭으로 나눈 칸도 본다 — 엑셀이 그렇게 읽는다`() {
+        val inspector = AttachmentInspector()
+
+        fun utf16(text: String) = "\uFEFF$text".toByteArray(Charsets.UTF_16LE)
+        assertThrows<ApiException> { inspector.inspect("a.csv", utf16("a\t=cmd|' /C calc'!A0"), setOf(UploadType.CSV)) }
+        assertDoesNotThrow { inspector.inspect("a.csv", utf16("이름\t금액\n홍길동\t=SUM(1,2)"), setOf(UploadType.CSV)) }
+    }
+
+    @Test
+    fun `엑셀이 CP949 로 저장한 CSV · 글자 파일은 받고, 위험한 수식과 글자가 아닌 내용은 거절한다`() {
+        val inspector = AttachmentInspector()
+
+        fun cp949(text: String) = text.toByteArray(ZipLayout.CP949)
+
+        fun ok(
+            name: String,
+            raw: ByteArray,
+        ) = inspector.inspect(name, raw, setOf(UploadType.CSV, UploadType.TXT))
+        val table = "번호,이름,부서\r\n" + (1..50).joinToString("\r\n") { "$it,홍길동,영업지원팀" }
+        assertDoesNotThrow { ok("a.csv", cp949(table)) }
+        assertDoesNotThrow { ok("a.csv", cp949("가,나")) }
+        assertDoesNotThrow { ok("a.txt", cp949("뷁 똠방각하 펲시콜라")) }
+        assertThrows<ApiException> { ok("a.csv", cp949("이름,=cmd|' /C calc'!A0")) }
+        assertThrows<ApiException> { ok("a.txt", cp949("가나다") + byteArrayOf(1, 2, 3)) }
+        assertThrows<ApiException> { ok("a.txt", ByteArray(300) { (it % 255 + 1).toByte() }) }
+        assertThrows<ApiException> { ok("a.txt", "MZ".toByteArray() + cp949("가나다")) }
+    }
 }

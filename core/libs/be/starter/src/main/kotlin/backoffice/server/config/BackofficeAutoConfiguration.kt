@@ -8,6 +8,7 @@ import backoffice.server.attachment.Attachments
 import backoffice.server.audit.Aggregates
 import backoffice.server.audit.AuditWriter
 import backoffice.server.auth.Sessions
+import backoffice.server.db.SqliteErrors
 import backoffice.server.notice.Blocks
 import backoffice.server.pii.AccessRequests
 import backoffice.server.web.ApiCatalog
@@ -27,6 +28,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.context.annotation.Import
 import org.springframework.core.Ordered
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.scheduling.annotation.EnableScheduling
 import org.springframework.transaction.PlatformTransactionManager
@@ -50,7 +52,7 @@ class BackofficeAutoConfiguration {
     fun piiJsonCustomizer() = JsonMapperBuilderCustomizer { it.addModule(PiiJson.module(PiiJson.Mode.RESPONSE)) }
 
     @Bean
-    fun jdbcClient(dataSource: DataSource): JdbcClient = JdbcClient.create(dataSource)
+    fun jdbcClient(dataSource: DataSource): JdbcClient = JdbcClient.create(JdbcTemplate(dataSource).apply { exceptionTranslator = SqliteErrors() })
 
     @Bean
     fun apiCatalog(mapping: RequestMappingHandlerMapping) = ApiCatalog(mapping)

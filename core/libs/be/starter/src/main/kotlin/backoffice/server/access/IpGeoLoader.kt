@@ -210,6 +210,8 @@ class IpGeoLoader(
                 }
             }
         }
+        // 빈 파일로 새로 만들면 있던 위치가 모두 사라진다
+        if (n == 0L) throw Bad("파일에 줄이 하나도 없습니다")
         return n
     }
 

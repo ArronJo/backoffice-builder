@@ -71,6 +71,8 @@ internal object ArchiveScan {
                     val e = s.nextEntry ?: break
                     if (list.size >= MAX_ENTRIES) throw tooMany()
                     entry(e.name)
+                    // 성긴 파일의 진짜 이름 칸 — Commons Compress 는 다른 성긴 파일 칸이 함께 있을 때만 읽지만 bsdtar 는 이것만 있어도 이 이름으로 푼다
+                    e.getExtraPaxHeader(SPARSE_NAME)?.let { if (it != e.name) throw unreadable() }
                     // 모르는 종류 · 본문이 달린 링크와 폴더는 푸는 프로그램마다 다음 머리글의 자리를 다르게 센다
                     if (e.linkFlag !in TAR_FILES && (e.linkFlag !in TAR_EMPTY || e.size != 0L)) throw unreadable()
                     list += TarLinks.Item(e.name, if (e.isSymbolicLink) e.linkName.orEmpty() else null, if (e.isLink) e.linkName.orEmpty() else null)
@@ -93,9 +95,19 @@ internal object ArchiveScan {
     private class HeaderChecked(
         raw: ByteArray,
     ) : TarArchiveInputStream(ByteArrayInputStream(raw)) {
+        /** 다음 항목에 붙을 머리글 종류 — 긴 이름(L) · 긴 링크(K) · PAX(x) */
+        private val pending = HashSet<Byte>()
+
         override fun readRecord(): ByteArray? =
             super.readRecord()?.also { r ->
                 if (r.size < XSTAR_END) return@also
+                val type = r[TYPE_AT]
+                // 항목 하나에 같은 종류가 둘이거나 GNU 방식과 PAX 방식이 섞이면 어느 이름을 쓰는지가 프로그램마다 다르다
+                if (type !in NAME_HEADERS) {
+                    pending.clear()
+                } else if (!pending.add(type) || (pending.any { it in GNU_HEADERS } && pending.any { it !in GNU_HEADERS })) {
+                    throw IOException("name header")
+                }
                 if (r.any { it != 0.toByte() } && !TarUtils.verifyCheckSum(r)) throw IOException("checksum")
                 if (r[TYPE_AT] == TarConstants.LF_PAX_GLOBAL_EXTENDED_HEADER) throw IOException("pax global")
                 if (XSTAR.indices.all { r[XSTAR_AT + it] == XSTAR[it] }) throw IOException("xstar")
@@ -115,6 +127,8 @@ internal object ArchiveScan {
                     for (e in f.entries) {
                         if (++n > MAX_ENTRIES) throw tooMany()
                         entry(e.name)
+                        // 이름 끝의 `/` 는 폴더라는 뜻이라 확장자를 보지 않는다 — 폴더가 아닌데 붙어 있으면 떼고 파일로 푸는 프로그램이 있다
+                        if (!e.isDirectory && e.name.endsWith("/")) throw unreadable()
                         if (e.hasWindowsAttributes && sevenZLink(e.windowsAttributes, e.isDirectory)) throw link()
                     }
                 }
@@ -179,6 +193,11 @@ internal object ArchiveScan {
     private const val S_IFLNK = 0xA000
     private const val REPARSE_POINT = 0x400
     private const val TYPE_AT = 156
+
+    /** 뒤 항목의 이름 · 링크를 적는 머리글 */
+    private val GNU_HEADERS = setOf(TarConstants.LF_GNUTYPE_LONGNAME, TarConstants.LF_GNUTYPE_LONGLINK)
+    private val NAME_HEADERS = GNU_HEADERS + setOf(TarConstants.LF_PAX_EXTENDED_HEADER_LC, TarConstants.LF_PAX_EXTENDED_HEADER_UC)
+    private const val SPARSE_NAME = "GNU.sparse.name"
 
     /** 본문이 있는 tar 항목 — 보통 파일(옛 표기 0 · 연속 파일 7 포함) · GNU 성긴 파일 */
     private val TAR_FILES = setOf(TarConstants.LF_OLDNORM, TarConstants.LF_NORMAL, TarConstants.LF_CONTIG, TarConstants.LF_GNUTYPE_SPARSE)

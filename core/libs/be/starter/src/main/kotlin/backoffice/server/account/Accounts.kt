@@ -349,7 +349,13 @@ class Accounts(
         jdbc.sql("UPDATE bo_access_request SET approver = ? WHERE approver = ?").params(gone, loginId).update()
         jdbc.sql("UPDATE bo_access_history SET actor = ? WHERE actor = ?").params(gone, loginId).update()
         // IP 차단 요청도 같다 — 요청자 ID 로 '내 요청' 과 '본인 요청은 다른 owner 가 확인' 을 판정한다 (모의해킹 7차, 2026-12-11).
-        // 기다리는 요청은 반려로 닫는다 — 요청한 사람이 없어졌다
+        // 기다리는 요청은 반려로 닫는다 — 요청한 사람이 없어졌다. 반려와 같이 그 요청이 만든 차단도 푼다(메모리 사본은 10초 안에 다시 읽는다)
+        jdbc
+            .sql(
+                "DELETE FROM bo_ip_block WHERE reason = '${backoffice.server.access.DevicesController.USER_REQUEST}' AND created_by = ? " +
+                    "AND entry IN (SELECT ip FROM bo_ip_block_request WHERE requester = ? AND status = 'PENDING')",
+            ).params(loginId, loginId)
+            .update()
         jdbc.sql("UPDATE bo_ip_block_request SET status = 'REJECTED', reviewed_at = ${DbTime.NOW} WHERE requester = ? AND status = 'PENDING'").param(loginId).update()
         jdbc.sql("UPDATE bo_ip_block_request SET requester = ? WHERE requester = ?").params(gone, loginId).update()
         closeUnlockRequests(loginId)

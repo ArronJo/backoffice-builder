@@ -3,6 +3,9 @@ package backoffice.server.attachment
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
@@ -54,7 +57,7 @@ internal object ZipLayout {
             val size = u32(raw, at + DIR_COMPRESSED)
             val local = u32(raw, at + DIR_LOCAL)
             require(u16(raw, at + DIR_FLAGS) and FLAG_ENCRYPTED == 0 && local == next && at + DIR_FIXED + nameLength <= end)
-            val name = String(raw, at + DIR_FIXED, nameLength, Charsets.UTF_8)
+            val name = nameOf(raw.copyOfRange(at + DIR_FIXED, at + DIR_FIXED + nameLength), u16(raw, at + DIR_FLAGS) and FLAG_UTF8 != 0)
             // 이름을 다르게 읽을 여지를 없앤다 — \ 를 폴더 구분자로 읽는 프로그램이 있고, 유니코드 경로 추가 칸은 목록의 이름 대신 쓰인다
             require(name.none { it == '\\' || it.isISOControl() })
             rejectOtherName(raw, at + DIR_FIXED + nameLength, u16(raw, at + DIR_EXTRA_LENGTH))
@@ -73,6 +76,24 @@ internal object ZipLayout {
         }
         require(at == end && next == dirStart)
         return out
+    }
+
+    /**
+     * 항목 이름 — UTF-8 표시가 없고 UTF-8 로 읽히지 않으면 한국어 Windows 의 CP949 로 읽는다. 무조건 UTF-8 로 읽으면 한글이 모두 `\uFFFD` 로 바뀌어
+     * 서로 다른 이름이 겹친 것으로 보인다. 어느 글자표로 읽어도 `.` · `/` · `\` 는 같은 자리에 있어 이름 검사는 달라지지 않는다
+     */
+    private fun nameOf(
+        bytes: ByteArray,
+        utf8: Boolean,
+    ): String {
+        for (charset in if (utf8) listOf(Charsets.UTF_8) else listOf(Charsets.UTF_8, CP949)) {
+            try {
+                return charset.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+            } catch (_: CharacterCodingException) {
+                continue
+            }
+        }
+        return String(bytes, Charsets.UTF_8)
     }
 
     /** 항목을 풀어 [buffer] 에 담을 때마다 [each] 에 담긴 길이를 넘긴다. 압축 자료가 적힌 크기와 다르면 [IOException] */
@@ -275,6 +296,10 @@ internal object ZipLayout {
     const val METHOD_DEFLATED = 8
     private const val FLAG_ENCRYPTED = 0x1
     private const val FLAG_DESCRIPTOR = 0x8
+    private const val FLAG_UTF8 = 0x800
+
+    /** 한국어 Windows 의 글자표 */
+    val CP949: Charset = Charset.forName("x-windows-949")
     private const val EXTRA_HEAD = 4
     private const val EXTRA_UNICODE_PATH = 0x7075
     private const val EXTRA_LIBARCHIVE = 0x6c78

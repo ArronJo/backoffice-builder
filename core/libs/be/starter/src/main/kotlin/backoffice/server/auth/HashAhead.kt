@@ -112,13 +112,7 @@ class HashAhead(
     ) {
         val id = PasswordRule.normalizeId(loginId)
         if (loginId.any { it.code > ASCII_MAX } || !AuthController.UNKNOWN_ID.matches(id)) return
-        val blocked =
-            jdbc
-                .sql("SELECT COUNT(*) FROM bo_unknown_login WHERE login_id = ? AND blocked_at IS NOT NULL")
-                .param(id)
-                .query(Int::class.java)
-                .single() > 0
-        if (!blocked) askAd(done, publicAdSlots, id, password)
+        if (!UnknownLogins.blocked(jdbc, id)) askAd(done, publicAdSlots, id, password)
     }
 
     private fun askAd(

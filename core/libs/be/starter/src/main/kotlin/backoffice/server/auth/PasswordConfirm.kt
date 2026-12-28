@@ -61,6 +61,8 @@ class PasswordConfirm(
         id: String,
         password: String,
     ): Boolean {
+        // 겹쳐 보낸 요청이 먼저 5회를 채웠으면 비밀번호가 맞아도 받지 않는다 — 받으면 막힘까지 지워진다 (docs/03. 로그인.md §2-9)
+        if (UnknownLogins.blocked(jdbc, id)) throw AuthController.locked()
         val ok = hashes.adUser(id, password) != null
         if (ok) {
             UnknownLogins.clear(jdbc, id)

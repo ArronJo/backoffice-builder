@@ -14,7 +14,7 @@ import org.springframework.boot.info.BuildProperties
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
-import javax.sql.DataSource
+import org.sqlite.SQLiteJDBCLoader
 
 /**
  * 도움말 화면의 기본 정보 (docs/16. 화면.md §1-24) — 제품 이름 · 버전 · 빌드 시각은 로그인한 누구나,
@@ -31,7 +31,6 @@ class HelpController(
     private val boms: BomsController,
     private val props: BackofficeProperties,
     private val jdbc: JdbcClient,
-    private val dataSource: DataSource,
 ) {
     data class Row(
         val label: String,
@@ -107,7 +106,8 @@ class HelpController(
                 .single()
         }.getOrDefault(UNKNOWN)
 
-    private fun driverVersion(): String = runCatching { dataSource.connection.use { "${it.metaData.driverName} ${it.metaData.driverVersion}" } }.getOrDefault(UNKNOWN)
+    /** 드라이버에 바로 묻는다 — 트랜잭션 안에서 DB 연결을 하나 더 얻으면 연결이 다 찼을 때 서로 기다리며 멈춘다 */
+    private fun driverVersion(): String = runCatching { "SQLite JDBC ${SQLiteJDBCLoader.getVersion()}" }.getOrDefault(UNKNOWN)
 
     companion object {
         const val UNKNOWN = "확인 불가"

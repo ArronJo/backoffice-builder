@@ -446,6 +446,10 @@ class PolicyTest {
         jdbc.sql("UPDATE bo_audit_chain SET occurred_at = '2019-01-01T00:00:00.000Z' WHERE seq <= ?").param(first + 2).update()
         assertEquals(3, checks.purge(5))
         assertTrue(checks.verify().ok, "정리 기록의 lastHash 로 남은 첫 줄을 잇는다 (§5-6)")
+        // 다음 정리의 기록이 체인에 들어가고 아직 지우지 않은 동안에도 앞선 정리에서 이어진 줄이다 — 몰래 지운 것으로 보지 않는다
+        tx.executeWithoutResult { writer.batch("audit-purge", "AUDIT_PURGE", mapOf("lastHash" to "a".repeat(96), "toSeq" to (first + 5).toString())) }
+        worker.tick()
+        assertTrue(checks.verify().ok)
         // 정리 기록 없이 앞부분을 지우면 몰래 지운 것으로 본다
         val head = jdbc.sql("SELECT MIN(seq) FROM bo_audit_chain").query(Long::class.java).single()
         val saved =

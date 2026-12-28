@@ -183,4 +183,30 @@ class LocationBlockTest {
                 clear()
             }
         }
+
+    @Test
+    fun `스크립트로 IP 위치 DB 를 바꾸면 기억한 위치를 버리고 새 값으로 판정한다`() =
+        withIpBlock {
+            settings.set(SystemSettings.Switch.FOREIGN_BLOCK, true, "test")
+
+            fun move(country: String) {
+                DriverManager.getConnection("jdbc:sqlite:$geo").use { c ->
+                    c.prepareStatement("UPDATE ip_geo SET country = ? WHERE ip_start = ?").use {
+                        it.setString(1, country)
+                        it.setBytes(2, key("10.70.1.0"))
+                        it.executeUpdate()
+                    }
+                    c.createStatement().use { it.execute("UPDATE ip_geo_meta SET v = '$country' WHERE k = 'imported_at'") }
+                }
+                location.refresh()
+            }
+            try {
+                assertEquals(403, gate(cn))
+                move("KR")
+                assertEquals(204, gate(cn))
+            } finally {
+                move("CN")
+                settings.set(SystemSettings.Switch.FOREIGN_BLOCK, false, "test")
+            }
+        }
 }

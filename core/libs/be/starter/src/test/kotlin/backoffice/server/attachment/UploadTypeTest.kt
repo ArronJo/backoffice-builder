@@ -735,4 +735,9 @@ class UploadTypeTest {
         h.write(bytes(0, 0, 0x05, 0, 0, 0))
         assertThrows<IOException> { SevenZHeader.check(sevenZFile(h.toByteArray(), 0)) }
     }
+
+    @Test
+    fun `7z — 폴더가 아닌데 이름이 빗금으로 끝나면 거절한다`() {
+        assertTrue("읽을 수 없습니다" in rejected("a.7z", sevenZ("run.exe/")))
+    }
 }

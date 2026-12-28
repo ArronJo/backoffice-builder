@@ -89,9 +89,10 @@ class RequestContext(
     /** 응답이 원문 보기 1회 권한으로 나가는가 (docs/07. 개인정보 처리.md §4-7) */
     var reveal = false
 
-    /** 트랜잭션 전에 끝내 둔 것 ([BeforeTx]) — 비밀번호 해시 판정 · 감사 체인 검증 결과 */
+    /** 트랜잭션 전에 끝내 둔 것 ([BeforeTx]) — 비밀번호 해시 판정 · 감사 체인 검증 결과 · 대시보드의 접속 통계 */
     var hashes: backoffice.server.auth.HashAhead.Done? = null
     var chainVerified: backoffice.server.audit.ChainChecks.VerifyResult? = null
+    var loginCharts: backoffice.server.dashboard.DashboardController.LoginCharts? = null
 
     /** 내려받기 자리를 잡았는가 ([backoffice.server.attachment.DownloadSlots]) */
     var downloadSlot = false

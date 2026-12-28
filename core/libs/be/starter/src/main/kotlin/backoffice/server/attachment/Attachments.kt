@@ -29,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.multipart.support.StandardMultipartHttpServletRequest
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.Semaphore
@@ -553,7 +554,13 @@ class Attachments(
         Files.createFile(tmp, *FILE_MODE)
         try {
             Files.write(tmp, stored)
-            Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+            try {
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: NoSuchFileException) {
+                // 그 사이 마지막 첨부를 지운 요청이 빈 번호 폴더를 지웠다 — 다시 만들어 옮긴다
+                Files.createDirectories(target.parent, *DIR_MODE)
+                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE)
+            }
         } finally {
             Files.deleteIfExists(tmp)
         }

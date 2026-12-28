@@ -9,13 +9,17 @@ import backoffice.server.web.ApiException
  * 보통 수식(`=A1+B1`)과 `-` · `+82` 처럼 기호로 시작하는 값은 받는다.
  */
 internal object CsvScan {
-    fun check(raw: ByteArray) {
+    /** [tabs] — UTF-16 으로 저장한 파일. 엑셀은 이것을 탭으로 나눈다 */
+    fun check(
+        raw: ByteArray,
+        tabs: Boolean = false,
+    ) {
         // 찾는 글자가 모두 ASCII 라 바이트 그대로 읽는다 — UTF-8 · CP949 의 여러 바이트 글자에는 이 글자들이 들지 않는다
         val s = String(raw, Charsets.ISO_8859_1).removePrefix(BOM)
         if (s.startsWith("ID;", ignoreCase = true)) throw rejected()
         // 칸은 쉼표로 나눈다(한국어 Windows 의 기본). 첫 줄의 `sep=` 이 다른 글자를 정했으면 그것으로도 나눠 본다
         val chosen = SEP.find(s.take(SEP_LINE))?.groupValues?.get(1)
-        for (sep in setOf(',') + chosen.orEmpty().toSet()) cells(s, sep)
+        for (sep in setOf(',') + chosen.orEmpty().toSet() + (if (tabs) setOf('\t') else emptySet())) cells(s, sep)
     }
 
     private fun cells(

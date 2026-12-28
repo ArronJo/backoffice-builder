@@ -28,6 +28,8 @@ class ChainChecks(
     private val log = LoggerFactory.getLogger(ChainChecks::class.java)
     private val tx = TransactionTemplate(txm)
     private val json = JsonMapper.builder().build()
+
+    /** 검증 · 정리는 동시에 하나만 */
     private val verifying = AtomicBoolean(false)
 
     data class VerifyResult(
@@ -69,12 +71,12 @@ class ChainChecks(
     }
 
     /**
-     * 남은 첫 줄부터 검증한다. 첫 줄의 prevHash 는 `0×64` 이거나 가장 최근 정리 기록의 "지운 마지막 줄의 hash" 여야 하고, 번호는 1 또는 그 줄 번호 + 1 부터 1씩 커져야 한다 (§5-6).
+     * 남은 첫 줄부터 검증한다. 첫 줄의 prevHash 는 `0×64` 이거나 정리 기록의 "지운 마지막 줄의 hash" 여야 하고, 번호는 1 또는 그 줄 번호 + 1 부터 1씩 커져야 한다 (§5-6).
      * 조회용 사본 칸(occurred_at · actor · action · result)이 레코드와 같은지도 본다 (§5-8).
      * 한 줄씩 읽으며 본다 — 5년치를 한꺼번에 올리면 메모리가 모자라 검증이 조용히 멈춘다 (소스 검수, 2026-12-27).
      */
     fun verify(): VerifyResult {
-        val firstPrev = mapOf(AuditChainHasher.GENESIS to 1L) + listOfNotNull(lastPurge())
+        val firstPrev = mapOf(AuditChainHasher.GENESIS to 1L) + purges()
         var firstBad: Long? = null
         var last: AuditChainHasher.Row? = null
         var firstActive: AuditChainHasher.Row? = null
@@ -83,12 +85,16 @@ class ChainChecks(
             jdbc
                 .sql("SELECT seq, record, prev_hash, hash, occurred_at, actor, action, result, kid FROM bo_audit_chain ORDER BY seq")
                 .query { rs, _ ->
-                    val row = AuditChainHasher.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(9)?.let { (it as Number).toInt() })
+                    val rawKid = rs.getObject(9)
+                    val kid = (rawKid as? Number)?.toInt()
+                    val row = AuditChainHasher.Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), kid)
                     // 읽을 수 없게 고친 줄도 어긋난 줄이다 — 예외로 끝나면 경보가 나가지 않는다
-                    val n = runCatching { json.readTree(row.record) }.getOrNull()
                     val copiesOk =
-                        n != null && n.path("occurredAt").asString() == rs.getString(5) && n.path("actor").asString() == rs.getString(6) &&
-                            n.path("action").asString() == rs.getString(7) && n.path("result").asString() == rs.getString(8)
+                        (rawKid == null || kid != null) &&
+                            runCatching {
+                                val n = json.readTree(row.record)
+                                COPIES.withIndex().all { (i, name) -> n.path(name).asString() == rs.getString(COPIES_AT + i) }
+                            }.getOrDefault(false)
                     if (!copiesOk && firstBad == null) firstBad = row.seq
                     if (firstActive == null && row.kid == hasher.activeKid) firstActive = row
                     last = row
@@ -134,20 +140,34 @@ class ChainChecks(
             .optional()
             .orElse(null)
 
-    /** 가장 최근 정리 기록 — 지운 마지막 줄의 hash → 남은 첫 줄의 번호 */
-    private fun lastPurge(): Pair<String, Long>? =
+    /**
+     * 정리 기록마다 — 지운 마지막 줄의 hash → 남은 첫 줄의 번호. 가장 최근 것만 보면, 정리 기록이 체인에 들어가고 아직 지우지 않은 동안 거짓 경보가 난다.
+     * 앞선 정리에서 이어지는 것은 줄이 더 남아 있는 것이라 몰래 지운 것이 아니다. 읽을 수 없는 기록은 건너뛴다 — 그 줄은 [verify] 가 어긋난 줄로 잡는다
+     */
+    private fun purges(): List<Pair<String, Long>> =
         jdbc
-            .sql("SELECT record FROM bo_audit_chain WHERE action = 'AUDIT_PURGE' ORDER BY seq DESC LIMIT 1")
+            .sql("SELECT record FROM bo_audit_chain WHERE action = 'AUDIT_PURGE'")
             .query(String::class.java)
-            .optional()
-            .map {
-                val request = json.readTree(it).path("request")
-                request.path("lastHash").asString() to request.path("toSeq").asString().toLong() + 1
-            }.orElse(null)
+            .list()
+            .mapNotNull {
+                runCatching {
+                    val request = json.readTree(it).path("request")
+                    request.path("lastHash").asString() to request.path("toSeq").asString().toLong() + 1
+                }.getOrNull()
+            }
 
     @Scheduled(cron = "0 30 4 * * *", zone = "Asia/Seoul")
     fun dailyPurge() {
-        runCatching { purge(RETENTION_YEARS) }.onFailure { log.error("감사 로그 정리 배치 실행 실패: {}", it.javaClass.simpleName) }
+        // 검증이 읽는 중이면 지우지 않는다 — 다음 날 다시 한다
+        if (!verifying.compareAndSet(false, true)) {
+            log.warn("체인 검증이 도는 중이라 감사 로그 정리를 다음 차례로 미룬다")
+            return
+        }
+        try {
+            runCatching { purge(RETENTION_YEARS) }.onFailure { log.error("감사 로그 정리 배치 실행 실패: {}", it.javaClass.simpleName) }
+        } finally {
+            verifying.set(false)
+        }
     }
 
     /**
@@ -203,5 +223,9 @@ class ChainChecks(
     companion object {
         /** 감사 로그 보관 5년 (docs/09. 감사 로그/01. 요구사항.md §5-3) */
         const val RETENTION_YEARS = 5L
+
+        /** 레코드에서 옮겨 적은 조회용 칸 — [verify] 의 SELECT 다섯째 칸부터 이 순서 */
+        private val COPIES = listOf("occurredAt", "actor", "action", "result")
+        private const val COPIES_AT = 5
     }
 }

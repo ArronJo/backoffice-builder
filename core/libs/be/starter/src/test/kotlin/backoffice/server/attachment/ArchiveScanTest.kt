@@ -239,4 +239,34 @@ class ArchiveScanTest {
         }
         assertTrue(!out("p/q/a" to "../..", "x" to "p/q/b/.."))
     }
+
+    /** 이름표 [name] 의 종류 [type] 머리글 하나 — 본문은 [body] */
+    private fun header(
+        type: Char,
+        name: String,
+        body: ByteArray,
+    ): ByteArray = tar(TarArchiveEntry(name, type.code.toByte()) to body).copyOf(512 + (body.size + 511) / 512 * 512)
+
+    @Test
+    fun `tar 의 이름 머리글이 겹치거나 성긴 파일 이름을 따로 적으면 거절하고, 하나뿐인 긴 이름은 받는다`() {
+        val file = tar(TarArchiveEntry("a.txt") to ByteArray(1))
+
+        fun long(name: String) = header('L', "././@LongLink", "$name\u0000".toByteArray())
+
+        fun pax(
+            key: String,
+            value: String,
+        ): ByteArray {
+            val rest = " $key=$value\n"
+            val size = generateSequence(rest.length) { rest.length + it.toString().length }.zipWithNext().first { it.first == it.second }.first
+            return header('x', "PaxHeaders/a", "$size$rest".toByteArray())
+        }
+        assertDoesNotThrow { ArchiveScan.tar(long("b.txt") + file) }
+        assertDoesNotThrow { ArchiveScan.tar(pax("path", "b.txt") + file) }
+        assertTrue("실행할 수 있는 파일" in rejected { ArchiveScan.tar(long("b.exe") + file) })
+        assertTrue(unreadable in rejected { ArchiveScan.tar(long("b.exe") + long("b.txt") + file) })
+        assertTrue(unreadable in rejected { ArchiveScan.tar(pax("path", "b.exe") + pax("path", "b.txt") + file) })
+        assertTrue(unreadable in rejected { ArchiveScan.tar(long("b.exe") + pax("path", "b.txt") + file) })
+        assertTrue(unreadable in rejected { ArchiveScan.tar(pax("GNU.sparse.name", "b.exe") + file) })
+    }
 }

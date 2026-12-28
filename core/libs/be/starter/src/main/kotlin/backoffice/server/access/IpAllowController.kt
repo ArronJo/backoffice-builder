@@ -95,7 +95,7 @@ class IpAllowController(
         if (allowList.base.any { it.entry == rule.entry }) throw ApiException.invalid("이미 기본 허용 IP 에 있는 항목입니다.")
         val count = jdbc.sql("SELECT COUNT(*) FROM bo_ip_allow").query(Long::class.java).single()
         if (count >= MAX_ENTRIES) throw ApiException.invalid("추가 허용 IP 는 ${MAX_ENTRIES}개까지 등록할 수 있습니다.")
-        // 같은 항목이 있으면 넣지 않는다 — 이 DB 는 기본키 위반을 DataIntegrityViolationException 으로 바꾸지 않아 건수로 본다
+        // 같은 항목이 있으면 넣지 않는다 — 건수로 본다
         val inserted =
             jdbc
                 .sql("INSERT INTO bo_ip_allow (entry, memo, created_by, created_at) VALUES (?, ?, ?, ${DbTime.NOW}) ON CONFLICT(entry) DO NOTHING")

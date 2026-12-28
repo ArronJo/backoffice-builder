@@ -156,6 +156,8 @@ def main():
         con.execute("PRAGMA journal_mode = WAL")
         con.execute("BEGIN IMMEDIATE")
         n = load_new(con, a.csv) if mode == "new" else load_update(con, a.csv)
+        if n == 0:  # 빈 파일로 새로 만들면 있던 위치가 모두 사라진다 (서버의 IpGeoLoader 와 같은 규칙)
+            raise ValueError("파일에 줄이 하나도 없다")
         # 나라 · 지역 검색용 색인 (docs/16. 화면.md §1-30). 새로 만들기면 바꿔 끼운 표에 새로 만든다
         for sql in INDEXES:
             con.execute(sql)

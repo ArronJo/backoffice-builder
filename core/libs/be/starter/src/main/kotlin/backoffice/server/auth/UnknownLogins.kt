@@ -9,6 +9,17 @@ import org.springframework.jdbc.core.simple.JdbcClient
  * 로그인과 AD 세션의 비밀번호 다시 확인이 함께 쓴다 — 두 곳의 실패를 합산한다
  */
 internal object UnknownLogins {
+    /** 막힌 ID 인가 */
+    fun blocked(
+        jdbc: JdbcClient,
+        id: String,
+    ): Boolean =
+        jdbc
+            .sql("SELECT COUNT(*) FROM bo_unknown_login WHERE login_id = ? AND blocked_at IS NOT NULL")
+            .param(id)
+            .query(Int::class.java)
+            .single() > 0
+
     /** 실패를 하나 올리고 기준에 닿으면 막는다. @return 올린 뒤의 실패 횟수 */
     fun recordFailure(
         jdbc: JdbcClient,

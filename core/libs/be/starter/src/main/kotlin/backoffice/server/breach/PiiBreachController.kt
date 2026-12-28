@@ -1,5 +1,6 @@
 package backoffice.server.breach
 
+import backoffice.server.audit.AuditWriter
 import backoffice.server.auth.MinRole
 import backoffice.server.business.Business
 import backoffice.server.notice.NoticeStore
@@ -261,8 +262,8 @@ class PiiBreachController(
     private fun changes(
         old: BreachDetail,
         d: PiiBreachStore.Draft,
-    ): Map<String, String?> {
-        val out = linkedMapOf<String, String?>()
+    ): Map<String, Any?> {
+        val out = linkedMapOf<String, Any?>()
         val names = mutableListOf<String>()
 
         fun sha(text: String): String =
@@ -287,7 +288,8 @@ class PiiBreachController(
         ) {
             if (before == after) return
             names += name
-            out[name + "Sha384"] = sha(before) + ">" + sha(after)
+            // 해시는 개인정보 패턴 검사를 거치지 않게 — 숫자가 이어진 자리가 전화번호로 보여 가려진다
+            out[name + "Sha384"] = AuditWriter.Verbatim(sha(before) + ">" + sha(after))
         }
         short("kind", old.kind, d.kind)
         short("title", old.title, d.title)
@@ -305,7 +307,7 @@ class PiiBreachController(
         doc("rights", old.rights, d.rights)
         doc("extra", old.extra, d.extra)
         if (names.isEmpty()) return emptyMap()
-        return linkedMapOf<String, String?>("changed" to names.joinToString(",")) + out
+        return linkedMapOf<String, Any?>("changed" to names.joinToString(",")) + out
     }
 
     private fun draft(

@@ -83,7 +83,7 @@ class AttachmentInspector {
         return Checked(raw, type.mime)
     }
 
-    /** 글자 파일 — 판별 결과가 text/ 이고 0 바이트가 없다(엑셀 · 메모장이 저장하는 UTF-16 은 글자로 풀어서 본다). 내려받기만 한다 (§4-8) */
+    /** 글자 파일 — 판별 결과가 text/ 이거나 CP949 글자이고 0 바이트가 없다(엑셀 · 메모장이 저장하는 UTF-16 은 글자로 풀어서 본다). 내려받기만 한다 (§4-8) */
     private fun text(
         raw: ByteArray,
         detected: String,
@@ -91,8 +91,9 @@ class AttachmentInspector {
     ): Checked {
         val utf16 = raw.size >= 2 && ((raw[0] == UTF16_FE && raw[1] == UTF16_FF) || (raw[0] == UTF16_FF && raw[1] == UTF16_FE))
         val plain = if (utf16) runCatching { Charsets.UTF_16.newDecoder().decode(ByteBuffer.wrap(raw)) }.getOrNull()?.toString()?.toByteArray() else raw
-        if (!detected.startsWith("text/") || plain == null || plain.any { it == ZERO }) throw ApiException.invalid("글자 파일이 아닙니다.")
-        if (type == UploadType.CSV) CsvScan.check(plain)
+        val readable = detected.startsWith("text/") || (detected == UNKNOWN_TYPE && korean(raw))
+        if (!readable || plain == null || plain.any { it == ZERO }) throw ApiException.invalid("글자 파일이 아닙니다.")
+        if (type == UploadType.CSV) CsvScan.check(plain, tabs = utf16)
         return Checked(raw, type.mime)
     }
 
@@ -210,7 +211,10 @@ class AttachmentInspector {
         SlotDeadline.queue(imageSlot)
         try {
             val decoded = decode(raw, format)
-            return Checked(encode(decoded, format), mime)
+            val clean = encode(decoded, format, if (format == "jpeg") JpegOrientation.of(raw) else 1)
+            // 잘 눌린 작은 그림이 다시 만들면 수십 배로 커질 수 있다 — 저장하는 크기로도 막는다 (§5-1)
+            if (clean.size > AttachmentLimits.MAX_FILE_BYTES) throw ApiException(413, "TOO_LARGE", "이미지를 다시 만들면 30MB 를 넘어 올릴 수 없습니다.", "INVALID")
+            return Checked(clean, mime)
         } catch (_: IOException) {
             throw ApiException.invalid("이미지를 읽을 수 없습니다.")
         } finally {
@@ -259,14 +263,17 @@ class AttachmentInspector {
     private fun encode(
         image: BufferedImage,
         format: String,
+        orientation: Int,
     ): ByteArray {
         val out = ByteArrayOutputStream()
         if (format == "png") {
             ImageIO.write(image, format, out)
             return out.toByteArray()
         }
-        val rgb = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB)
+        val (w, h) = image.width to image.height
+        val rgb = if (orientation >= JpegOrientation.SIDEWAYS) BufferedImage(h, w, BufferedImage.TYPE_INT_RGB) else BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         val g = rgb.createGraphics()
+        g.transform(JpegOrientation.upright(orientation, w.toDouble(), h.toDouble()))
         g.drawImage(image, 0, 0, Color.WHITE, null)
         g.dispose()
         val writer = ImageIO.getImageWritersByFormatName(format).next()
@@ -481,6 +488,9 @@ class AttachmentInspector {
         const val JPEG = "image/jpeg"
         const val PNG = "image/png"
         const val PDF = "application/pdf"
+
+        /** Tika 가 알아보지 못한 내용 */
+        const val UNKNOWN_TYPE = "application/octet-stream"
         const val ZERO: Byte = 0
         const val UTF16_FE = 0xFE.toByte()
         const val UTF16_FF = 0xFF.toByte()
@@ -521,3 +531,9 @@ class AttachmentInspector {
             )
     }
 }
+
+/** 한국어 Windows 의 글자표(CP949)로 끝까지 읽히고 제어 문자가 없는가 — 엑셀의 `CSV(쉼표로 분리)` 가 이 글자표로 저장하는데 판별기는 글자로 알아보지 못한다 */
+private fun korean(raw: ByteArray): Boolean =
+    runCatching { ZipLayout.CP949.newDecoder().decode(ByteBuffer.wrap(raw)) }
+        .getOrNull()
+        ?.none { it.isISOControl() && it !in "\t\n\r\u000C" } ?: false
