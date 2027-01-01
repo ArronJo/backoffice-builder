@@ -1,6 +1,6 @@
 # backoffice-builder
 
-[![JDK 25](https://img.shields.io/badge/JDK-25-ED8B00?logo=openjdk&logoColor=white)](https://adoptium.net/) [![Node.js 26](https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/) [![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot) [![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/) [![Last commit](https://img.shields.io/github/last-commit/ArronJo/backoffice-builder)](https://github.com/ArronJo/backoffice-builder/commits/main) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![JDK 25](https://img.shields.io/badge/JDK-25-ED8B00?logo=openjdk&logoColor=white)](https://adoptium.net/) [![Node.js 26](https://img.shields.io/badge/Node.js-26-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/) [![Spring Boot](https://img.shields.io/badge/Spring_Boot-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot) [![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/) [![SQLite](https://img.shields.io/badge/SQLite-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/) [![Apache Tomcat](https://img.shields.io/badge/Apache_Tomcat-F8DC75?logo=apachetomcat&logoColor=black)](https://tomcat.apache.org/) [![Last commit](https://img.shields.io/github/last-commit/ArronJo/backoffice-builder)](https://github.com/ArronJo/backoffice-builder/commits/main) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 [한국어](README.md) | **English**
 
@@ -20,6 +20,8 @@ A back-office for business administration built to financial-sector security sta
 | `server/` | Business server — BE (port 8280) · FE (port 3200) |
 | `scripts/` | Key generation · checks · sample data |
 | `docs/` | Design and rule documents (Korean) |
+
+Server layout: screen server (Next.js) → BE (Spring Boot · embedded Tomcat, listens on `127.0.0.1` only) → DB (SQLite). In production, put a reverse proxy (nginx, etc.) in front of the screen server — the current local setup has none (`docs/25. 배포.md` §6, `docs/13. 기술 스택.md` §1-3).
 
 ## 2. Features
 
